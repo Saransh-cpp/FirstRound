@@ -1,0 +1,12 @@
+.DS_Store
+
+# dependencies and builds
+node_modules/
+.next/
+.venv/
+__pycache__/
+
+# local secrets and prototype data
+.env
+.env*.local
+app/.data/

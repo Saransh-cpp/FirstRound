@@ -1,0 +1,274 @@
+export const FIELD_IDS = [
+  "swe",
+  "data",
+  "consulting",
+  "finance",
+  "product",
+  "hardware",
+  "research",
+  "behavioural",
+] as const;
+export type FieldId = (typeof FIELD_IDS)[number];
+
+export const LEVELS = ["intern", "new_grad", "junior", "mid", "senior"] as const;
+export type Level = (typeof LEVELS)[number];
+
+export type Mode = "exam" | "coach";
+export type Medium = "voice" | "text";
+export type Length = "short" | "standard" | "long";
+export type Difficulty = "gentle" | "realistic" | "challenging";
+export type PlanTier = "free" | "pack" | "pro" | "proplus";
+
+export interface ParsedCV {
+  name: string;
+  headline: string;
+  level: Level;
+  education: string[];
+  skills: string[];
+  projects: { name: string; detail: string }[];
+  experience: { role: string; org: string; detail: string }[];
+}
+
+export interface Profile {
+  name: string;
+  onboarded: boolean;
+  cv?: ParsedCV;
+  fields: FieldId[];
+  level: Level;
+  targetRoles: string[];
+  companies: string[];
+  language: string;
+  realInterviewDate?: string;
+  plan: PlanTier;
+  trialEndsAt?: string;
+  improveOptIn: boolean;
+  settings: {
+    captions: boolean;
+    showTimer: boolean;
+    assessorLens: boolean;
+    speakingRate: number;
+  };
+}
+
+export interface Company {
+  slug: string;
+  name: string;
+  location: string;
+  industry: string;
+  about: string;
+  process: { stage: string; detail: string }[];
+  topics: { name: string; share: number }[];
+  values: string[];
+  reports: number;
+  updated: string;
+}
+
+export type PersonaKind = "role_based" | "verified" | "general" | "senior";
+
+export interface Persona {
+  id: string;
+  kind: PersonaKind;
+  displayName: string;
+  role: string;
+  team: string;
+  seniority: string;
+  location: string;
+  companySlug?: string;
+  fields: FieldId[];
+  style: string[];
+  focus: string[];
+  impressedBy: string[];
+  about: string;
+  basedOn: string;
+  voiceHint: "female" | "male";
+  verifiedBy?: string;
+  createdAt: string;
+}
+
+export interface Job {
+  title: string;
+  company: string;
+  companySlug?: string;
+  location: string;
+  level: Level;
+  field: FieldId;
+  roundType: string;
+  summary: string;
+  requirements: string[];
+  keyterms: string[];
+}
+
+export interface Competency {
+  id: string;
+  label: string;
+  description: string;
+  weight: number;
+  mustCover: boolean;
+}
+
+export interface Stage {
+  id: string;
+  label: string;
+  turns: number;
+  goal: string;
+}
+
+export interface PlannedQuestion {
+  stage: string;
+  competency: string;
+  text: string;
+  sourceId: string;
+}
+
+export interface InterviewPlan {
+  opening: string;
+  stages: Stage[];
+  competencies: Competency[];
+  questions: PlannedQuestion[];
+  cvHooks: string[];
+  companyContext: string;
+}
+
+export interface Turn {
+  id: string;
+  speaker: "interviewer" | "candidate";
+  text: string;
+  at: string;
+  stage: string;
+  durationMs?: number;
+  clientTurnId?: string;
+  code?: string;
+  competency?: string;
+}
+
+export interface Assessment {
+  turnId: string;
+  at: string;
+  updates: { competency: string; level: number; quote: string; note: string }[];
+  answerQuality: "thin" | "partial" | "solid" | "strong";
+  nextMove: { type: "follow_up" | "new_question" | "advance_stage" | "wrap_up"; target: string; hint: string };
+}
+
+export type Coverage = Record<string, { level: number; quotes: string[] }>;
+
+export interface Report {
+  readiness: "building" | "nearly" | "ready";
+  summary: string;
+  strengths: string[];
+  focusNext: string[];
+  competencies: {
+    id: string;
+    label: string;
+    level: number;
+    evidence: { turnIndex: number; quote: string }[];
+    wentWell: string;
+    toImprove: string;
+    strongerAnswer: string;
+    drillQuestion: string;
+  }[];
+  questions: { turnIndex: number; question: string; takeaway: string }[];
+  nextSteps: string[];
+  delivery: {
+    wordsPerMinute: number | null;
+    fillersPerMinute: number | null;
+    talkShare: number;
+    averageAnswerWords: number;
+  };
+}
+
+export type InterviewStatus = "planning" | "ready" | "live" | "grading" | "done";
+
+export interface Interview {
+  id: string;
+  createdAt: string;
+  jobAdText: string;
+  job: Job;
+  personaId: string;
+  mode: Mode;
+  medium: Medium;
+  length: Length;
+  /** Timed interviews run on a fixed clock and can't be paused. */
+  timed: boolean;
+  durationMin: number;
+  deadlineAt?: string;
+  difficulty: Difficulty;
+  focus: string[];
+  drillCompetency?: string;
+  status: InterviewStatus;
+  plan?: InterviewPlan;
+  planError?: string;
+  turns: Turn[];
+  assessments: Assessment[];
+  coverage: Coverage;
+  coachNote?: string;
+  stageIndex: number;
+  stageTurns: number;
+  wrappedUp?: boolean;
+  startedAt?: string;
+  endedAt?: string;
+  report?: Report;
+  reportError?: string;
+  models: { interviewer: string; grader: string; planner: string; coach: string };
+  loopId?: string;
+  roundIndex?: number;
+  rating?: number;
+  followupRatings: Record<string, 1 | -1>;
+  usage: { inputTokens: number; outputTokens: number; usd: number };
+  creditUsed?: "subscription" | "pack" | "free";
+}
+
+export interface Loop {
+  id: string;
+  createdAt: string;
+  title: string;
+  company: string;
+  interviewIds: string[];
+  committee?: {
+    decision: "advance" | "borderline" | "not_yet";
+    summary: string;
+    reasons: string[];
+    whatWouldChange: string[];
+  };
+}
+
+export interface Experience {
+  id: string;
+  createdAt: string;
+  company: string;
+  role: string;
+  roundType: string;
+  month: string;
+  interviewerRole: string;
+  questions: string[];
+  notes: string;
+  difficulty: number;
+  status: "published" | "in_review" | "rejected";
+}
+
+export interface LedgerEntry {
+  at: string;
+  delta: number;
+  reason: string;
+}
+
+export interface QuestionItem {
+  id: string;
+  field: FieldId;
+  competency: string;
+  text: string;
+  difficulty: "easy" | "medium" | "hard";
+  source: string;
+  askedOn?: string;
+  company?: string;
+  verified: boolean;
+}
+
+export interface DB {
+  version: number;
+  profile: Profile;
+  interviews: Record<string, Interview>;
+  personas: Record<string, Persona>;
+  loops: Record<string, Loop>;
+  experiences: Experience[];
+  ledger: LedgerEntry[];
+}
