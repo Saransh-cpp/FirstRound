@@ -2,11 +2,28 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Button } from "./ui";
+import { Button, LinkButton } from "./ui";
 
-export function PlanButton({ action, children, variant = "primary" }: { action: string; children: React.ReactNode; variant?: "primary" | "secondary" }) {
+export function PlanButton({
+  action,
+  children,
+  variant = "primary",
+  guest = false,
+}: {
+  action: string;
+  children: React.ReactNode;
+  variant?: "primary" | "secondary";
+  guest?: boolean;
+}) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+  if (guest) {
+    return (
+      <LinkButton href="/onboarding" variant={variant} className="w-full">
+        Create profile first
+      </LinkButton>
+    );
+  }
   return (
     <Button
       variant={variant}

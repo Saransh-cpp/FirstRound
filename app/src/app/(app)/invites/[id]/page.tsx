@@ -6,7 +6,7 @@ import { readDB } from "@/lib/db";
 import { FIELDS, fieldCompetencies, LENGTH_LABEL, stageTemplate } from "@/lib/fields";
 import { companyFor } from "@/lib/ai";
 import { questionsForCompany } from "@/lib/retrieval";
-import { fmtMonth } from "@/lib/view";
+import { backgroundLine, fmtMonth } from "@/lib/view";
 
 export default async function Invite(props: PageProps<"/invites/[id]">) {
   const { id } = await props.params;
@@ -50,15 +50,15 @@ export default async function Invite(props: PageProps<"/invites/[id]">) {
                 {persona.displayName}{" "}
                 {persona.kind === "verified" ? <Badge tone="sage">Verified twin</Badge> : <Badge>AI interviewer</Badge>}
               </div>
-              <div className="text-sm text-ink-soft">
-                {persona.kind === "general" ? "General interviewer" : persona.kind === "senior" ? "Senior expert" : `${persona.role} · ${persona.team}`}
-              </div>
+              <div className="text-sm text-ink-soft">{persona.headline}</div>
             </div>
           </div>
-          <p className="mt-4 text-[15px] text-ink-soft">{persona.about}</p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {persona.style.map((s) => <Badge key={s}>{s}</Badge>)}
-          </div>
+          {backgroundLine(persona) && <p className="mt-4 text-[15px] text-ink-soft">{backgroundLine(persona)}</p>}
+          {persona.skills.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {persona.skills.slice(0, 5).map((s) => <Badge key={s}>{s}</Badge>)}
+            </div>
+          )}
           <Link href={`/interviewers/${persona.id}`} className="mt-4 inline-block text-sm text-accent hover:underline">View full profile</Link>
         </Card>
 

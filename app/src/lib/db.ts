@@ -8,7 +8,7 @@ import { SEED_PERSONAS } from "./seed";
  * Local JSON store for the prototype (single user, single process).
  * Production target: Supabase Postgres with the same shapes.
  */
-const DIR = path.join(process.cwd(), ".data");
+const DIR = process.env.FR_DATA_DIR || path.join(process.cwd(), ".data");
 const FILE = path.join(DIR, "db.json");
 const VERSION = 1;
 
@@ -22,6 +22,11 @@ function defaultProfile(): Profile {
     companies: [],
     language: "en-US",
     plan: "free",
+    home: {
+      weeklyTarget: 3,
+      practiceNext: [],
+      cards: { goals: true, week: true, next: true, recent: true, past: true },
+    },
     improveOptIn: false,
     settings: { captions: true, showTimer: false, assessorLens: false, speakingRate: 1 },
   };
@@ -36,6 +41,7 @@ function fresh(): DB {
     interviews: {},
     personas,
     loops: {},
+    goals: {},
     experiences: [],
     ledger: [{ at: new Date().toISOString(), delta: 1, reason: "Welcome credit" }],
   };
@@ -48,9 +54,23 @@ export function readDB(): DB {
     return db;
   }
   const db = JSON.parse(fs.readFileSync(FILE, "utf8")) as DB;
-  // Make sure seed personas exist after code updates.
-  for (const p of SEED_PERSONAS) if (!db.personas[p.id]) db.personas[p.id] = p;
-  db.profile = { ...defaultProfile(), ...db.profile, settings: { ...defaultProfile().settings, ...db.profile.settings } };
+  // Seed personas always come from code; older stored personas get the newer fields.
+  for (const p of SEED_PERSONAS) db.personas[p.id] = p;
+  for (const p of Object.values(db.personas)) {
+    p.headline ??= p.role && p.role !== "Interviewer" ? p.role : "Interviewer";
+    p.experience ??= [];
+    p.education ??= [];
+    p.skills ??= p.focus ?? [];
+    p.languages ??= [];
+  }
+  const d = defaultProfile();
+  db.profile = {
+    ...d,
+    ...db.profile,
+    settings: { ...d.settings, ...db.profile.settings },
+    home: { ...d.home, ...db.profile.home, cards: { ...d.home.cards, ...db.profile.home?.cards } },
+  };
+  db.goals ??= {};
   return db;
 }
 
@@ -88,6 +108,11 @@ export function updateInterview(id: string, fn: (iv: Interview) => void): Interv
 
 export function newId(prefix: string) {
   return `${prefix}_${crypto.randomBytes(6).toString("hex")}`;
+}
+
+/** CV and background are both needed before any interview. */
+export function profileReady(db: DB) {
+  return !!db.profile.cv && !!db.profile.background;
 }
 
 export function creditBalance(db: DB) {

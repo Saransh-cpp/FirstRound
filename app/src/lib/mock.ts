@@ -113,8 +113,31 @@ export function mockPersonaFromText(text: string, job: Job): Omit<Persona, "id" 
   const roleMatch = text.match(/((Senior|Staff|Lead|Principal|Junior)?\s?[A-Z][a-z]+(\s[A-Z][a-z]+)?\s(Engineer|Manager|Scientist|Consultant|Associate|Partner|Recruiter|Analyst|Director))/);
   const years = text.match(/(\d{1,2})\+?\s*years/i);
   const pack = FIELDS[job.field];
+  const role = roleMatch?.[0]?.trim() ?? (job.field === "consulting" ? "Consultant" : "Engineer");
+  // Offline heuristics: "Title at Company (2019 – 2022)" or "Title, Company, 2019 – 2022" lines; school lines.
+  const ls = lines(text);
+  const period = (l: string) => l.match(/((19|20)\d{2})\s*[-–]\s*((19|20)\d{2}|present|today)/i)?.[0]?.replace(/\s*[-–]\s*/, " – ") ?? "";
+  const experience = ls
+    .filter((l) => /(engineer|manager|scientist|consultant|associate|analyst|developer|lead|intern|director|recruiter)/i.test(l) && !/(university|school|epfl|eth\b|msc|bsc|phd)/i.test(l))
+    .slice(0, 4)
+    .map((l) => {
+      const m = l.match(/^(.+?)\s+(?:at|@|,)\s+([^,(]+)/i);
+      return { title: (m?.[1] ?? l).trim().slice(0, 60), org: (m?.[2] ?? "").trim().slice(0, 50), period: period(l), detail: "" };
+    });
+  const education = ls
+    .filter((l) => /(university|school|epfl|eth\b|institute|college|msc|bsc|phd|master|bachelor)/i.test(l))
+    .slice(0, 3)
+    .map((l) => {
+      const m = l.match(/^(.+?)\s*(?:,|–|-|at)\s*(.+)$/);
+      return { school: (m?.[2] ?? l).replace(period(l), "").trim().slice(0, 60), degree: (m?.[1] ?? "").trim().slice(0, 60), period: period(l) };
+    });
   return {
-    role: roleMatch?.[0]?.trim() ?? `${job.field === "consulting" ? "Consultant" : "Engineer"} at ${job.company}`,
+    role,
+    headline: `${role}${experience[0]?.org ? ` at ${experience[0].org}` : ` at ${job.company}`}`,
+    experience: experience.length ? experience : [{ title: role, org: job.company, period: "", detail: "" }],
+    education,
+    skills: SKILLS.filter((s) => hasSkill(text, s)).slice(0, 8),
+    languages: ["English", "French", "German", "Italian"].filter((x) => new RegExp(`\\b${x}\\b`, "i").test(text)),
     team: pack.label,
     seniority: years ? `${years[1]}+ years` : "Experienced",
     location: job.location,
@@ -123,7 +146,7 @@ export function mockPersonaFromText(text: string, job: Job): Omit<Persona, "id" 
     style: ["Professional", "Curious", "Fair"],
     focus: pack.competencies.slice(0, 3).map((c) => c.label),
     impressedBy: ["Specific examples", "Clear reasoning", "Good questions"],
-    about: `Interviews for ${job.title}. Likely to focus on ${pack.competencies
+    about: `${role}. Likely to ask about ${pack.competencies
       .slice(0, 2)
       .map((c) => c.label.toLowerCase())
       .join(" and ")}.`,

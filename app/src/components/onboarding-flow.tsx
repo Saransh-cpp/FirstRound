@@ -4,11 +4,11 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Logo } from "@/components/logo";
 import { MicCheck } from "@/components/mic-check";
-import { Badge, Button, Card, Chip, Input, Label, Select, Textarea } from "@/components/ui";
+import { Badge, Button, Card, Chip, Choice, Input, Label, Select, Textarea } from "@/components/ui";
 import { FIELDS } from "@/lib/fields";
 import { FIELD_IDS, type FieldId, type Level, type ParsedCV, type Profile } from "@/lib/types";
 
-const STEPS = ["About you", "Your CV", "What you're preparing for", "Before you start"];
+const STEPS = ["About you", "Your CV", "Your background", "What you're preparing for", "Before you start"];
 
 export function OnboardingFlow({ initialProfile }: { initialProfile: Profile }) {
   const router = useRouter();
@@ -18,6 +18,9 @@ export function OnboardingFlow({ initialProfile }: { initialProfile: Profile }) 
   const [file, setFile] = useState<File | null>(null);
   const [cv, setCv] = useState<ParsedCV | undefined>(initialProfile.cv);
   const [busy, setBusy] = useState(false);
+  const [bgSource, setBgSource] = useState<"linkedin_pdf" | "linkedin_text" | "summary">("linkedin_pdf");
+  const [bgFile, setBgFile] = useState<File | null>(null);
+  const [bgText, setBgText] = useState("");
   const [error, setError] = useState("");
 
   const set = (patch: Partial<Profile>) => setProfile({ ...profile, ...patch });
@@ -39,6 +42,21 @@ export function OnboardingFlow({ initialProfile }: { initialProfile: Profile }) 
     if (!res.ok) return setError(data.error);
     setCv(data.cv);
     setProfile(data.profile);
+  }
+
+  async function addBackground() {
+    setBusy(true);
+    setError("");
+    const form = new FormData();
+    form.set("source", bgSource);
+    if (bgSource === "linkedin_pdf" && bgFile) form.set("file", bgFile);
+    else form.set("text", bgText);
+    const res = await fetch("/api/background", { method: "POST", body: form });
+    const data = await res.json();
+    setBusy(false);
+    if (!res.ok) return setError(data.error);
+    setProfile(data.profile);
+    setCv(data.profile.cv);
   }
 
   async function finish() {
@@ -102,7 +120,7 @@ export function OnboardingFlow({ initialProfile }: { initialProfile: Profile }) 
               </div>
               {error && <p className="text-sm text-sand">{error}</p>}
               <div className="flex justify-between">
-                <Button variant="ghost" onClick={() => setStep(2)}>Skip for now</Button>
+                <Button variant="ghost" onClick={() => setStep(0)}>Back</Button>
                 <Button onClick={readCv} disabled={busy || (!file && !cvText.trim())}>{busy ? "Reading your CV…" : "Read my CV"}</Button>
               </div>
             </>
@@ -131,6 +149,70 @@ export function OnboardingFlow({ initialProfile }: { initialProfile: Profile }) 
       )}
 
       {step === 2 && (
+        <section className="animate-fade-in space-y-6">
+          <div>
+            <h1 className="font-serif text-3xl">Your background</h1>
+            <p className="mt-2 text-ink-soft">
+              Interviewers look you up before they meet you. Add your professional background so your interviews can, too. This is required before your first interview.
+            </p>
+          </div>
+          {profile.background ? (
+            <>
+              <Card className="space-y-2">
+                <div className="text-sm text-muted">
+                  Added {profile.background.source === "summary" ? "as a summary" : "from LinkedIn"}
+                </div>
+                <p className="text-[15px] text-ink-soft">{profile.background.summary}</p>
+              </Card>
+              <div className="flex justify-between">
+                <Button variant="ghost" onClick={() => setProfile({ ...profile, background: undefined })}>Replace</Button>
+                <Button onClick={() => setStep(3)}>Continue</Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="grid gap-3 sm:grid-cols-3">
+                {(
+                  [
+                    ["linkedin_pdf", "LinkedIn PDF", "Upload the PDF of your profile"],
+                    ["linkedin_text", "Paste from LinkedIn", "Copy the text of your profile"],
+                    ["summary", "Write a summary", "A few sentences about you"],
+                  ] as const
+                ).map(([id, title, desc]) => (
+                  <Choice key={id} selected={bgSource === id} onClick={() => setBgSource(id)} title={title} description={desc} />
+                ))}
+              </div>
+              {bgSource === "linkedin_pdf" && (
+                <div>
+                  <Label hint="On your LinkedIn profile, open More, choose Save to PDF, then upload the file here.">LinkedIn profile PDF</Label>
+                  <Input type="file" accept="application/pdf" onChange={(e) => setBgFile(e.target.files?.[0] ?? null)} />
+                </div>
+              )}
+              {bgSource === "linkedin_text" && (
+                <div>
+                  <Label hint="About, Experience, Education and Skills sections.">Profile text</Label>
+                  <Textarea rows={8} value={bgText} onChange={(e) => setBgText(e.target.value)} />
+                </div>
+              )}
+              {bgSource === "summary" && (
+                <div>
+                  <Label hint="What you study, what you've worked on, and what you're looking for.">Summary</Label>
+                  <Textarea rows={6} value={bgText} onChange={(e) => setBgText(e.target.value)} />
+                </div>
+              )}
+              {error && <p className="text-sm text-sand">{error}</p>}
+              <div className="flex justify-between">
+                <Button variant="ghost" onClick={() => setStep(1)}>Back</Button>
+                <Button onClick={addBackground} disabled={busy || (bgSource === "linkedin_pdf" ? !bgFile : !bgText.trim())}>
+                  {busy ? "Reading…" : "Add background"}
+                </Button>
+              </div>
+            </>
+          )}
+        </section>
+      )}
+
+      {step === 3 && (
         <section className="animate-fade-in space-y-6">
           <h1 className="font-serif text-3xl">What are you preparing for?</h1>
           <div>
@@ -165,10 +247,10 @@ export function OnboardingFlow({ initialProfile }: { initialProfile: Profile }) 
             </div>
           </div>
           <div className="flex justify-between">
-            <Button variant="ghost" onClick={() => setStep(1)}>Back</Button>
+            <Button variant="ghost" onClick={() => setStep(2)}>Back</Button>
             <Button
               disabled={!profile.fields.length}
-              onClick={() => save({ fields: profile.fields, level: profile.level, realInterviewDate: profile.realInterviewDate }).then(() => setStep(3))}
+              onClick={() => save({ fields: profile.fields, level: profile.level, realInterviewDate: profile.realInterviewDate }).then(() => setStep(4))}
             >
               Continue
             </Button>
@@ -176,7 +258,7 @@ export function OnboardingFlow({ initialProfile }: { initialProfile: Profile }) 
         </section>
       )}
 
-      {step === 3 && (
+      {step === 4 && (
         <section className="animate-fade-in space-y-6">
           <h1 className="font-serif text-3xl">Before you start</h1>
           <Card className="space-y-3 text-[15px] text-ink-soft">
@@ -200,7 +282,7 @@ export function OnboardingFlow({ initialProfile }: { initialProfile: Profile }) 
             <MicCheck />
           </div>
           <div className="flex justify-between">
-            <Button variant="ghost" onClick={() => setStep(2)}>Back</Button>
+            <Button variant="ghost" onClick={() => setStep(3)}>Back</Button>
             <Button onClick={finish}>Set up my first interview</Button>
           </div>
         </section>

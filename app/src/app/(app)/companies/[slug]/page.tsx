@@ -93,7 +93,7 @@ export default async function CompanyGuide(props: PageProps<"/companies/[slug]">
                     <div className="font-medium">
                       {p.displayName} {p.kind === "verified" && <Badge tone="sage">Verified twin</Badge>}
                     </div>
-                    <div className="text-sm text-ink-soft">{p.role} · {p.team}</div>
+                    <div className="text-sm text-ink-soft">{p.headline}</div>
                   </div>
                 </Card>
               </Link>

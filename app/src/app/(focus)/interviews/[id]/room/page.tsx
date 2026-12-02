@@ -14,7 +14,8 @@ export default async function RoomPage(props: PageProps<"/interviews/[id]/room">
   return (
     <Room
       id={iv.id}
-      persona={{ displayName: persona.displayName, role: persona.role, kind: persona.kind, voiceHint: persona.voiceHint }}
+      persona={{ displayName: persona.displayName, role: persona.role, headline: persona.headline, kind: persona.kind, voiceHint: persona.voiceHint }}
+      candidateName={db.profile.name}
       jobTitle={iv.job.title}
       company={iv.job.company}
       modelName={iv.models.interviewer}

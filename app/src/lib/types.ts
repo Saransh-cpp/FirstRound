@@ -29,10 +29,40 @@ export interface ParsedCV {
   experience: { role: string; org: string; detail: string }[];
 }
 
+export interface HomeConfig {
+  /** Practice interviews per week. */
+  weeklyTarget: number;
+  /** Competency ids the candidate wants to practise next. */
+  practiceNext: string[];
+  cards: { goals: boolean; week: boolean; next: boolean; recent: boolean; past: boolean };
+}
+
+export interface Background {
+  source: "linkedin_pdf" | "linkedin_text" | "summary";
+  summary: string;
+  addedAt: string;
+}
+
+export interface Goal {
+  id: string;
+  createdAt: string;
+  title: string;
+  company: string;
+  role: string;
+  field?: FieldId;
+  targetDate?: string;
+  targetInterviews: number;
+  jobAdText?: string;
+  status: "active" | "achieved" | "archived";
+}
+
 export interface Profile {
   name: string;
   onboarded: boolean;
   cv?: ParsedCV;
+  /** Professional background, e.g. from a LinkedIn PDF. Required with the CV before interviews. */
+  background?: Background;
+  home: HomeConfig;
   fields: FieldId[];
   level: Level;
   targetRoles: string[];
@@ -65,6 +95,20 @@ export interface Company {
 
 export type PersonaKind = "role_based" | "verified" | "general" | "senior";
 
+/** One line of an interviewer's professional history, as on a LinkedIn profile. */
+export interface CareerEntry {
+  title: string;
+  org: string;
+  period: string;
+  detail?: string;
+}
+
+export interface EducationEntry {
+  school: string;
+  degree: string;
+  period: string;
+}
+
 export interface Persona {
   id: string;
   kind: PersonaKind;
@@ -75,9 +119,17 @@ export interface Persona {
   location: string;
   companySlug?: string;
   fields: FieldId[];
+  /** Professional background shown on the profile page. */
+  headline: string;
+  experience: CareerEntry[];
+  education: EducationEntry[];
+  skills: string[];
+  languages: string[];
+  /** Internal hints for the interviewer prompt. Not shown as "personality". */
   style: string[];
   focus: string[];
   impressedBy: string[];
+  /** Professional summary. */
   about: string;
   basedOn: string;
   voiceHint: "female" | "male";
@@ -211,6 +263,7 @@ export interface Interview {
   models: { interviewer: string; grader: string; planner: string; coach: string };
   loopId?: string;
   roundIndex?: number;
+  goalId?: string;
   rating?: number;
   followupRatings: Record<string, 1 | -1>;
   usage: { inputTokens: number; outputTokens: number; usd: number };
@@ -269,6 +322,7 @@ export interface DB {
   interviews: Record<string, Interview>;
   personas: Record<string, Persona>;
   loops: Record<string, Loop>;
+  goals: Record<string, Goal>;
   experiences: Experience[];
   ledger: LedgerEntry[];
 }

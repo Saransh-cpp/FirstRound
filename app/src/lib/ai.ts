@@ -67,23 +67,31 @@ const PSEUDONYMS = {
 };
 
 export async function buildPersona(pasted: string, job: Job): Promise<Omit<Persona, "id" | "createdAt">> {
-  // Allow-list: only role-level fields leave this function. The pseudonym is
-  // chosen here, so a real name never reaches an interviewer prompt.
+  // Allow-list: only professional background leaves this function (roles,
+  // employers, education, skills). Contact details and private life are dropped,
+  // the pasted text isn't stored, and the display name is a pseudonym.
   const base = isOffline()
     ? mockPersonaFromText(pasted, job)
     : await structured(
         "fr-persona",
         PersonaSchema,
-        "You turn public profile text into a role-level interviewer persona. Output only the requested fields. Never include names, employers other than the hiring company, schools, locations finer than a city, or personal facts.",
+        "You turn the public professional profile of an interviewer (for example the text of a LinkedIn page) into a structured professional background: current role, previous roles with employers and years, education, skills and languages. Keep it factual and only use what the text says. Never include the person's name, contact details, photos, age, family, health, opinions or anything about their private life.",
         `<hiring_company>${job.company}</hiring_company>\n<role_applied_for>${job.title}</role_applied_for>\n<profile_text>\n${pasted.slice(0, 6000)}\n</profile_text>`,
-      ).then(({ data }) => ({ ...data, location: job.location, companySlug: job.companySlug, fields: [job.field] }));
+      ).then(({ data }) => ({
+        ...data,
+        location: job.location,
+        companySlug: job.companySlug,
+        fields: [job.field],
+        style: ["Professional"],
+        impressedBy: ["Specific examples", "Clear reasoning"],
+      }));
   const list = PSEUDONYMS[base.voiceHint];
   const displayName = list[Math.floor(Math.random() * list.length)];
   return {
     ...base,
     kind: "role_based",
     displayName,
-    basedOn: "Role information you provided. The original text was not stored.",
+    basedOn: "Modelled on the public profile you provided. The original text was not stored.",
   };
 }
 

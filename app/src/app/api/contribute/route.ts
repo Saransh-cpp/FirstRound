@@ -1,3 +1,4 @@
+import { requireProfile } from "@/lib/guard";
 import { processExperience, scrubPII } from "@/lib/ai";
 import { newId, updateDB } from "@/lib/db";
 import type { Experience } from "@/lib/types";
@@ -5,6 +6,8 @@ import type { Experience } from "@/lib/types";
 export const maxDuration = 60;
 
 export async function POST(req: Request) {
+  const denied = requireProfile();
+  if (denied) return denied;
   const b = (await req.json()) as {
     company: string; role: string; roundType: string; month: string; interviewerRole: string;
     questions: string; notes: string; difficulty: number; nda: boolean;

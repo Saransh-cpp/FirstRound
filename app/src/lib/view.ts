@@ -33,3 +33,11 @@ export function daysUntil(date?: string) {
   if (!date) return null;
   return Math.ceil((new Date(date).getTime() - Date.now()) / 86400000);
 }
+
+/** Short professional line for cards: "Previously Paystream AG, Alpbyte · EPFL". */
+export function backgroundLine(p: { experience: { org: string }[]; education: { school: string }[] }) {
+  const current = p.experience[0]?.org;
+  const previous = [...new Set(p.experience.slice(1).map((e) => e.org).filter((o) => o && o !== current))].slice(0, 2);
+  const school = p.education[0]?.school;
+  return [previous.length ? `Previously ${previous.join(", ")}` : "", school ?? ""].filter(Boolean).join(" · ");
+}

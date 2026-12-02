@@ -1,7 +1,10 @@
+import { requireInterviewReady } from "@/lib/guard";
 import { createInterview, type CreateParams } from "@/lib/interviews";
 import { readDB } from "@/lib/db";
 
 export async function POST(req: Request) {
+  const denied = requireInterviewReady();
+  if (denied) return denied;
   const body = (await req.json()) as Partial<CreateParams> & { fromId?: string };
   const db = readDB();
 
@@ -19,6 +22,7 @@ export async function POST(req: Request) {
       difficulty: src.difficulty,
       focus: [body.drillCompetency],
       drillCompetency: body.drillCompetency,
+      goalId: src.goalId,
     });
     return Response.json({ id: iv.id });
   }
@@ -35,6 +39,7 @@ export async function POST(req: Request) {
     difficulty: body.difficulty ?? "realistic",
     focus: body.focus ?? [],
     timed: !!body.timed,
+    goalId: body.goalId && db.goals[body.goalId] ? body.goalId : undefined,
   });
   return Response.json({ id: iv.id });
 }

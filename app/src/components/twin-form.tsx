@@ -11,6 +11,7 @@ export function TwinForm({ companies }: { companies: { slug: string; name: strin
   const [f, setF] = useState({
     name: "", role: "", team: "", companySlug: companies[0]?.slug ?? "", field: "swe", style: "", focus: "", impressedBy: "", about: "",
     voiceHint: "female", consentName: false, consentVoice: false, email: "",
+    experience: "", education: "", skills: "", languages: "",
   });
   const [msg, setMsg] = useState("");
   const set = (k: keyof typeof f, v: string | boolean) => setF({ ...f, [k]: v });
@@ -43,10 +44,18 @@ export function TwinForm({ companies }: { companies: { slug: string; name: strin
           </Select>
         </div>
       </div>
-      <div><Label hint="Comma-separated, e.g. friendly, direct, story-focused">How you interview</Label><Input value={f.style} onChange={(e) => set("style", e.target.value)} /></div>
-      <div><Label hint="Comma-separated">Topics you go deep on</Label><Input value={f.focus} onChange={(e) => set("focus", e.target.value)} /></div>
-      <div><Label hint="Comma-separated">What impresses you</Label><Input value={f.impressedBy} onChange={(e) => set("impressedBy", e.target.value)} /></div>
-      <div><Label>About your interviews</Label><Textarea rows={3} value={f.about} onChange={(e) => set("about", e.target.value)} /></div>
+      <div className="pt-2 font-medium">Your profile</div>
+      <div><Label hint="One role per line: Title, Organisation, Years. Most recent first.">Experience</Label><Textarea rows={4} value={f.experience} onChange={(e) => set("experience", e.target.value)} placeholder={"Engineering Manager, Northwind Payments, 2022 – present\nTech Lead, Northwind Payments, 2019 – 2022"} /></div>
+      <div><Label hint="One per line: Degree, School, Years.">Education</Label><Textarea rows={2} value={f.education} onChange={(e) => set("education", e.target.value)} placeholder="MSc Computer Science, ETH Zurich, 2012 – 2014" /></div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div><Label hint="Comma-separated">Skills</Label><Input value={f.skills} onChange={(e) => set("skills", e.target.value)} /></div>
+        <div><Label hint="Comma-separated">Languages</Label><Input value={f.languages} onChange={(e) => set("languages", e.target.value)} /></div>
+      </div>
+      <div><Label>About</Label><Textarea rows={3} value={f.about} onChange={(e) => set("about", e.target.value)} placeholder="A short professional summary." /></div>
+      <div className="pt-2 font-medium">Your interviews</div>
+      <div><Label hint="Comma-separated. Used by the AI twin, not shown on your profile.">Topics you go deep on</Label><Input value={f.focus} onChange={(e) => set("focus", e.target.value)} /></div>
+      <div><Label hint="Comma-separated. Used by the AI twin, not shown on your profile.">How you run interviews</Label><Input value={f.style} onChange={(e) => set("style", e.target.value)} /></div>
+      <div><Label hint="Comma-separated. Used by the AI twin, not shown on your profile.">What a strong answer looks like to you</Label><Input value={f.impressedBy} onChange={(e) => set("impressedBy", e.target.value)} /></div>
       <div>
         <Label hint="A consented voice clone can be recorded in the next step. Until then a similar stock voice is used.">Voice</Label>
         <Select value={f.voiceHint} onChange={(e) => set("voiceHint", e.target.value)}>

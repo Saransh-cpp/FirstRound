@@ -125,7 +125,6 @@ function Inner({ opts, levelRef, children }: { opts: EngineOptions; levelRef: En
       autoTurns: true,
       start() {},
       pause() {
-        if (opts.timed) return; // timed interviews can't be paused
         setPaused(true);
         void room.localParticipant.setMicrophoneEnabled(false);
       },

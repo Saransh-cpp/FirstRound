@@ -158,6 +158,8 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
       streamDone = true;
       say(buffer);
       lastSaid.current = full.trim();
+      // The reply is saved once the stream ends: refresh the transcript while it is still being spoken.
+      void optsRef.current.afterReply();
       if (pending <= 0) resolve();
       // Safety net: some browsers never fire `end` for synthesized speech.
       const words = full.split(/\s+/).length;
@@ -324,7 +326,6 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
         startListening();
       },
       pause() {
-        if (optsRef.current.timed) return; // timed interviews can't be paused
         paused.current = true;
         try {
           recRef.current?.stop();

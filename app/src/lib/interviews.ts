@@ -17,6 +17,7 @@ export interface CreateParams {
   drillCompetency?: string;
   loopId?: string;
   roundIndex?: number;
+  goalId?: string;
 }
 
 export function createInterview(p: CreateParams): Interview {
@@ -44,6 +45,7 @@ export function createInterview(p: CreateParams): Interview {
     models: modelsForField(p.job.field),
     loopId: p.loopId,
     roundIndex: p.roundIndex,
+    goalId: p.goalId,
     followupRatings: {},
     usage: { inputTokens: 0, outputTokens: 0, usd: 0 },
   };

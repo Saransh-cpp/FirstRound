@@ -55,7 +55,11 @@ export function SettingsForm({ profile, backendLabel, offline, livekit }: { prof
             <Input type="date" value={p.realInterviewDate ?? ""} onChange={(e) => save({ ...p, realInterviewDate: e.target.value || undefined })} />
           </div>
         </div>
-        <p className="text-sm text-muted">{p.cv ? `CV: ${p.cv.headline}` : "No CV added."} <a href="/onboarding" className="text-accent hover:underline">Update</a></p>
+        <div className="space-y-1 text-sm text-muted">
+          <p>{p.cv ? `CV: ${p.cv.headline}` : "No CV added yet."}</p>
+          <p>{p.background ? `Background: ${p.background.source === "summary" ? "written summary" : "from LinkedIn"}` : "No background added yet."}</p>
+          <a href="/onboarding" className="text-accent hover:underline">Update CV and background</a>
+        </div>
       </Card>
 
       <Card>

@@ -1,3 +1,4 @@
+import { requireInterviewReady } from "@/lib/guard";
 import { readDB, newId, updateDB } from "@/lib/db";
 import { createInterview } from "@/lib/interviews";
 import { canUseLoops } from "@/lib/entitlements";
@@ -5,6 +6,8 @@ import type { Job, Length, Mode } from "@/lib/types";
 
 /** A full loop: three rounds with different interviewers, then a committee debrief. */
 export async function POST(req: Request) {
+  const denied = requireInterviewReady();
+  if (denied) return denied;
   const db = readDB();
   if (!canUseLoops(db)) return Response.json({ error: "Full loops are part of Pro." }, { status: 402 });
   const b = (await req.json()) as { job: Job; jobAdText: string; mode: Mode; length: Length };

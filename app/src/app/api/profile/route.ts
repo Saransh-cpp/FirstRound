@@ -14,6 +14,15 @@ export async function PATCH(req: Request) {
   const profile = updateDB((db) => {
     for (const k of EDITABLE) if (k in body) (db.profile as unknown as Record<string, unknown>)[k] = body[k];
     if (body.settings) db.profile.settings = { ...db.profile.settings, ...body.settings };
+    if (body.home) {
+      const h = body.home;
+      db.profile.home = {
+        ...db.profile.home,
+        ...h,
+        weeklyTarget: Math.max(1, Math.min(14, Math.round(h.weeklyTarget ?? db.profile.home.weeklyTarget))),
+        cards: { ...db.profile.home.cards, ...h.cards },
+      };
+    }
     return db.profile;
   });
   return Response.json(profile);

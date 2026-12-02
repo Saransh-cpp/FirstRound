@@ -44,6 +44,11 @@ You are interviewing a candidate for: ${iv.job.title} at ${iv.job.company} (${iv
 ${modeText}
 ${DIFFICULTY_TEXT[iv.difficulty]}
 
+Your professional background (mention it only briefly and naturally, for example when giving context to a question): ${persona.headline}. ${persona.experience
+    .slice(0, 3)
+    .map((e) => `${e.title} at ${e.org}${e.period ? ` (${e.period})` : ""}${e.detail ? `: ${e.detail}` : ""}`)
+    .join("; ")}${persona.education.length ? `. Studied ${persona.education.map((e) => `${e.degree} at ${e.school}`).join(", ")}` : ""}.
+
 Interview style for this field: ${pack.interviewStyle}
 Your personal style: ${persona.style.join(", ")}. You tend to focus on: ${persona.focus.join(", ")}.
 

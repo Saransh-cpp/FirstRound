@@ -19,6 +19,16 @@ npm run dev                     # http://localhost:3000
 
 Force a mode with `FIRSTROUND_LLM=api|cli|offline`. The CLI mode runs on your personal Claude plan, so it's for running the prototype yourself and for demos. Use an API key when other people use the app (for example a pilot).
 
+**Visitors and profiles.** Without a profile, the main screens (Home, Practice, Explore, Progress, Share an interview) are shown as a locked preview with a "Create profile" prompt; Pricing, Models and the recruiter and career-services pages stay public. Actions that change anything are refused by the server until a profile exists.
+
+**Profile first.** A CV and a professional background (LinkedIn PDF via More → Save to PDF, pasted profile text, or a short summary) are required before any interview; the server refuses to create or start interviews without them.
+
+**Home and goals.** Home is configurable (Customize): a weekly interview target, the areas you want to practise next, and which sections show. Goals such as "Get an internship at Jump" collect interviews (new ones via *Add an interview*, or past ones), and progress, readiness over time and current levels are computed from their reports.
+
+**The interview room** looks like a video call: a pre-join screen ("Ready to join?") with your camera preview, then a call with the interviewer's camera off, your self-view (camera on or off, shown only to you, never recorded or sent), captions, and side panels for typing, notes or code, and the demo assessor view.
+
+**Interviewer profiles** show a professional background like a LinkedIn page: current role, previous roles, education, skills and languages. "Model my interviewer" builds this from a pasted public profile; contact details and anything personal are dropped, the display name is a pseudonym, and the pasted text isn't stored.
+
 **Timed and untimed interviews.** Untimed interviews move by stage and can be paused. Timed interviews (10, 20 or 30 minutes) show a countdown, can't be paused, and the interviewer closes when time is up. Joining the room uses nothing; an interview is used from the plan only when the candidate presses Start, after a clear warning and a confirmation for timed ones.
 
 **Voice.** By default the room uses the browser's speech recognition and speech synthesis (best in Chrome). For studio-quality voice (Deepgram Flux + Cartesia), add LiveKit keys to `.env.local` and run the agent in `../agent` (see its README). Typing works in every browser.

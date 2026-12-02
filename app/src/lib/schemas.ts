@@ -27,13 +27,18 @@ export const JobSchema = z.object({
 });
 
 export const PersonaSchema = z.object({
-  role: z.string(),
-  team: z.string(),
-  seniority: z.string().describe("Experience band like '5–8 years', never exact dates"),
-  focus: z.array(z.string()).describe("3 topics this interviewer is likely to go deep on"),
-  style: z.array(z.string()).describe("3 short interview-style tags"),
-  impressedBy: z.array(z.string()).describe("3 things that likely impress them"),
-  about: z.string().describe("Two sentences about how they interview. No personal details."),
+  role: z.string().describe("Current job title"),
+  team: z.string().describe("Current team or department, or empty"),
+  headline: z.string().describe("LinkedIn-style headline, e.g. 'Senior Backend Engineer at Northwind Payments'"),
+  seniority: z.string().describe("Years of experience as a band, e.g. '5–8 years'"),
+  experience: z
+    .array(z.object({ title: z.string(), org: z.string(), period: z.string(), detail: z.string() }))
+    .describe("Professional roles, most recent first, as listed in the profile. detail: one short factual line or empty"),
+  education: z.array(z.object({ school: z.string(), degree: z.string(), period: z.string() })),
+  skills: z.array(z.string()).describe("Up to 8 professional skills from the profile"),
+  languages: z.array(z.string()),
+  about: z.string().describe("Two sentences summarising their professional background. No personal details."),
+  focus: z.array(z.string()).describe("3 topics this person is likely to ask about, given their work"),
   voiceHint: z.enum(["female", "male"]),
 });
 

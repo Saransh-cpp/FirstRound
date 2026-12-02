@@ -1,17 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Logo } from "../logo";
 import { Avatar, Badge, Button, cx, Level } from "../ui";
-import { Orb } from "./orb";
 import { BrowserEngine } from "./browser-engine";
 import { LiveKitEngine } from "./livekit-engine";
 import type { Engine, EngineOptions } from "./engine";
+import * as I from "./icons";
 
 interface RoomProps {
   id: string;
-  persona: { displayName: string; role: string; kind: string; voiceHint: "female" | "male" };
+  persona: { displayName: string; role: string; headline: string; kind: string; voiceHint: "female" | "male" };
+  candidateName: string;
   jobTitle: string;
   company: string;
   modelName: string;
@@ -37,6 +38,8 @@ interface Live {
   turns: { id: string; speaker: "interviewer" | "candidate"; text: string }[];
 }
 
+type Panel = "none" | "chat" | "notes" | "assessor";
+
 export function Room(props: RoomProps) {
   const router = useRouter();
   const [live, setLive] = useState<Live>({
@@ -50,7 +53,7 @@ export function Room(props: RoomProps) {
   const [lkStarted, setLkStarted] = useState(false);
   const [notes, setNotes] = useState("");
   const [shareNotes, setShareNotes] = useState(props.workspace === "code");
-  const [panel, setPanel] = useState<"none" | "notes">("none");
+  const [panel, setPanel] = useState<Panel>(props.medium === "text" ? "chat" : "none");
   const sharedRef = useRef("");
   const notesRef = useRef({ notes, shareNotes });
   useEffect(() => {
@@ -133,6 +136,87 @@ export function Room(props: RoomProps) {
   );
 }
 
+// ---------- Small building blocks ----------
+
+/** The candidate's own camera. Local only: never recorded or sent. */
+function SelfVideo({ stream }: { stream: MediaStream }) {
+  const ref = useCallback(
+    (el: HTMLVideoElement | null) => {
+      if (el && el.srcObject !== stream) el.srcObject = stream;
+    },
+    [stream],
+  );
+  return <video ref={ref} autoPlay playsInline muted className="h-full w-full -scale-x-100 object-cover" />;
+}
+
+/** Initials with a soft ring that follows the voice, like a call tile with the camera off. */
+function SpeakingAvatar({ name, size, active, levelRef, color }: { name: string; size: number; active: boolean; levelRef: MutableRefObject<number>; color: string }) {
+  const ring = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let raf = 0;
+    let smooth = 0;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const tick = () => {
+      const target = active ? Math.max(0.15, levelRef.current) : 0;
+      smooth += (target - smooth) * 0.18;
+      if (ring.current) {
+        const spread = reduce ? (active ? 4 : 0) : 3 + smooth * 12;
+        ring.current.style.boxShadow = active ? `0 0 0 ${spread}px ${color}` : "0 0 0 0 transparent";
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    tick();
+    return () => cancelAnimationFrame(raf);
+  }, [active, levelRef, color]);
+  return (
+    <div ref={ring} className="rounded-full" style={{ width: size, height: size }}>
+      <Avatar name={name} size={size} />
+    </div>
+  );
+}
+
+function CallButton({
+  label,
+  onClick,
+  off,
+  disabled,
+  children,
+  tone = "default",
+}: {
+  label: string;
+  onClick: () => void;
+  off?: boolean;
+  disabled?: boolean;
+  children: ReactNode;
+  tone?: "default" | "leave" | "panel";
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      disabled={disabled}
+      aria-pressed={tone === "panel" ? !off : undefined}
+      className={cx(
+        "flex h-12 items-center justify-center rounded-full transition-colors disabled:opacity-40",
+        tone === "leave" ? "w-16 bg-[#b5493b] text-white hover:bg-[#9e3f33]" : "w-12",
+        tone === "default" && (off ? "bg-[#a55a3c] text-white hover:bg-[#8c4a2f]" : "bg-[#3b3834] text-[#ece9e4] hover:bg-[#4a4642]"),
+        tone === "panel" && (off ? "text-[#ece9e4]/80 hover:bg-[#3b3834]" : "bg-[#ece9e4] text-[#1c1b19]"),
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+function fmtClock(ms: number) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+// ---------- The call ----------
+
 function RoomUI(
   p: RoomProps & {
     engine: Engine;
@@ -141,13 +225,12 @@ function RoomUI(
     setNotes: (s: string) => void;
     shareNotes: boolean;
     setShareNotes: (b: boolean) => void;
-    panel: "none" | "notes";
-    setPanel: (p: "none" | "notes") => void;
+    panel: Panel;
+    setPanel: (p: Panel) => void;
     onEnded: () => void;
   },
 ) {
   const { engine, live } = p;
-  const [typing, setTyping] = useState(p.medium === "text");
   const [draft, setDraft] = useState("");
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [ending, setEnding] = useState(false);
@@ -157,16 +240,24 @@ function RoomUI(
   const [confirmStart, setConfirmStart] = useState(false);
   const [starting, setStarting] = useState(false);
   const [paywall, setPaywall] = useState(false);
+  const [micOff, setMicOff] = useState(false);
+  const [captions, setCaptions] = useState(p.settings.captions);
+  const [cam, setCam] = useState<MediaStream | null>(null);
+  const [camError, setCamError] = useState("");
+  const camRef = useRef<MediaStream | null>(null);
   const timeUpSent = useRef(false);
   const endedOnce = useRef(false);
   const transcriptEnd = useRef<HTMLDivElement>(null);
   const first = p.persona.displayName.split(" ")[0];
+  const you = p.candidateName || "You";
+  const text = p.medium === "text";
 
   const finish = useCallback(async () => {
     if (endedOnce.current) return;
     endedOnce.current = true;
     setEnding(true);
     engine.stop();
+    camRef.current?.getTracks().forEach((t) => t.stop());
     await fetch(`/api/interviews/${p.id}/end`, { method: "POST" });
     setTimeout(p.onEnded, 1600);
   }, [engine, p]);
@@ -174,6 +265,35 @@ function RoomUI(
   useEffect(() => {
     if (engine.phase === "ended" && !endedOnce.current) void finish();
   }, [engine.phase, finish]);
+
+  useEffect(() => () => camRef.current?.getTracks().forEach((t) => t.stop()), []);
+
+  async function toggleCam() {
+    if (camRef.current) {
+      camRef.current.getTracks().forEach((t) => t.stop());
+      camRef.current = null;
+      setCam(null);
+      return;
+    }
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } });
+      camRef.current = s;
+      setCam(s);
+      setCamError("");
+    } catch {
+      setCamError("We can't access your camera. You can continue with it off.");
+    }
+  }
+
+  function toggleMic() {
+    if (micOff) {
+      setMicOff(false);
+      if (engine.phase !== "intro") engine.resume();
+    } else {
+      setMicOff(true);
+      if (engine.phase !== "intro") engine.pause();
+    }
+  }
 
   // Timed interviews: tick the clock, let the interviewer close at zero, end shortly after.
   useEffect(() => {
@@ -191,6 +311,16 @@ function RoomUI(
     if (deadline && now - new Date(deadline).getTime() > 45000) void finish();
   }, [remaining, engine, deadline, now, finish]);
 
+  useEffect(() => {
+    if (p.timed || engine.phase === "intro") return;
+    const t = setInterval(() => setElapsed((e) => e + 1), 1000);
+    return () => clearInterval(t);
+  }, [p.timed, engine.phase]);
+
+  useEffect(() => {
+    transcriptEnd.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [live.turns.length, engine.interviewerText, p.panel]);
+
   async function begin() {
     setStarting(true);
     const res = await fetch(`/api/interviews/${p.id}/start`, { method: "POST" });
@@ -204,17 +334,8 @@ function RoomUI(
     setDeadline(d.deadlineAt ?? null);
     setConfirmStart(false);
     engine.start();
+    if (micOff) engine.pause();
   }
-
-  useEffect(() => {
-    if (p.timed || !p.settings.showTimer || engine.phase === "intro") return;
-    const t = setInterval(() => setElapsed((e) => e + 1), 1000);
-    return () => clearInterval(t);
-  }, [p.timed, p.settings.showTimer, engine.phase]);
-
-  useEffect(() => {
-    transcriptEnd.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [live.turns.length, engine.interviewerText]);
 
   const submitDraft = () => {
     const t = draft.trim();
@@ -223,352 +344,387 @@ function RoomUI(
     engine.sendText(t);
   };
 
-  const status = {
-    intro: "",
-    connecting: "Connecting…",
-    speaking: `${first} is speaking`,
-    thinking: "",
-    listening: engine.autoTurns
-      ? "Listening. Take your time."
-      : engine.canListen
-        ? "Listening. Take your time, then press Done or just pause."
-        : "Type your answer below.",
-    paused: "Paused. Take as long as you need.",
-    ended: "",
-  }[engine.phase];
+  const togglePanel = (x: Panel) => p.setPanel(p.panel === x ? "none" : x);
 
-  const stages = p.stages;
-  const sIdx = Math.min(live.stageIndex, stages.length - 1);
-  const text = p.medium === "text";
-
-  return (
-    <div className="flex min-h-screen flex-col">
-      <header className="flex flex-wrap items-center gap-x-6 gap-y-3 border-b border-line px-6 py-4">
-        <Logo href="/home" />
-        <ol className="flex flex-1 flex-wrap items-center gap-x-4 gap-y-1 text-sm" aria-label="Interview stages">
-          {stages.map((s, i) => (
-            <li key={s.id} className={cx("flex items-center gap-2", i === sIdx ? "text-ink" : i < sIdx ? "text-ink-soft" : "text-muted")}>
-              <span className={cx("h-2 w-2 rounded-full", i < sIdx ? "bg-sage" : i === sIdx ? "bg-accent" : "bg-line-strong")} />
-              {s.label}
-            </li>
-          ))}
-        </ol>
-        {remaining !== null && engine.phase !== "intro" ? (
-          <span className={cx("text-sm tabular-nums", remaining < 120000 ? "text-sand" : "text-ink-soft")} aria-live="off">
-            {Math.floor(remaining / 60000)}:{String(Math.floor((remaining % 60000) / 1000)).padStart(2, "0")} left
+  // ----- Pre-join screen -----
+  if (engine.phase === "intro") {
+    const expired = remaining === 0;
+    return (
+      <div className="flex min-h-screen flex-col bg-paper">
+        <header className="flex items-center gap-4 px-6 py-4">
+          <Logo href="/home" />
+          <span className="ml-auto truncate text-sm text-muted">
+            {p.jobTitle} · {p.company}
           </span>
-        ) : (
-          !p.timed &&
-          p.settings.showTimer &&
-          engine.phase !== "intro" && (
-            <span className="text-sm tabular-nums text-muted">
-              {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, "0")}
-            </span>
-          )
-        )}
-        <Button variant="ghost" onClick={() => setConfirmEnd(true)} disabled={ending}>End interview</Button>
-      </header>
-
-      <div className="flex flex-1">
-        <main className="flex flex-1 flex-col items-center px-6">
-          {engine.notice && <div className="mt-6 max-w-xl rounded-xl bg-sand-soft px-4 py-3 text-sm text-sand">{engine.notice}</div>}
-          {paywall && (
-            <div className="mt-6 max-w-xl rounded-xl bg-paper-deep px-4 py-3 text-sm text-ink-soft">
-              You have no interviews left on your plan. You can{" "}
-              <a href="/pricing" className="text-accent hover:underline">start a free Pro week or buy a pack</a>, or{" "}
-              <a href="/contribute" className="text-accent hover:underline">share a real interview</a> to get one more. Nothing was used.
+        </header>
+        <main className="flex flex-1 items-center justify-center px-6 py-8">
+          <div className="grid w-full max-w-5xl items-center gap-10 md:grid-cols-[1.35fr_1fr]">
+            <div>
+              <div className="relative aspect-video overflow-hidden rounded-2xl bg-[#2a2825]">
+                {cam ? (
+                  <SelfVideo stream={cam} />
+                ) : (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-[#ece9e4]/70">
+                    <Avatar name={you} size={96} />
+                    <span className="text-sm">Camera is off</span>
+                  </div>
+                )}
+                <span className="absolute left-4 top-4 rounded-md bg-black/40 px-2 py-0.5 text-sm text-white">{you}</span>
+                {!text && (
+                  <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 gap-3">
+                    <CallButton label={micOff ? "Turn on microphone" : "Turn off microphone"} onClick={toggleMic} off={micOff}>
+                      {micOff ? <I.MicOff /> : <I.Mic />}
+                    </CallButton>
+                    <CallButton label={cam ? "Turn off camera" : "Turn on camera"} onClick={toggleCam} off={!cam}>
+                      {cam ? <I.Cam /> : <I.CamOff />}
+                    </CallButton>
+                  </div>
+                )}
+              </div>
+              <p className="mt-3 text-sm text-muted">
+                {camError || "Your camera is only shown to you. Nothing is recorded or sent."}
+              </p>
             </div>
-          )}
-          {remaining !== null && remaining > 0 && remaining < 120000 && engine.phase !== "intro" && (
-            <div className="mt-6 text-sm text-sand">About {Math.ceil(remaining / 60000)} minute{remaining > 60000 ? "s" : ""} left.</div>
-          )}
 
-          {!text ? (
-            <div className="flex w-full max-w-2xl flex-1 flex-col items-center justify-center py-10 text-center">
-              <Orb phase={engine.phase} levelRef={engine.levelRef} />
-              <div className="mt-4 font-medium">{p.persona.displayName}</div>
-              <div className="text-sm text-ink-soft">
-                {p.persona.kind === "verified" ? "AI twin · " : "AI interviewer · "}
-                {p.persona.role}
+            <div>
+              <h1 className="font-serif text-[30px]">Ready to join?</h1>
+              <div className="mt-5 flex items-center gap-3">
+                <Avatar name={p.persona.displayName} size={48} verified={p.persona.kind === "verified"} />
+                <div>
+                  <div className="font-medium">{p.persona.displayName}</div>
+                  <div className="text-sm text-ink-soft">{p.persona.headline}</div>
+                  <div className="text-xs text-muted">{p.persona.kind === "verified" ? "AI twin" : "AI interviewer"} · camera off</div>
+                </div>
               </div>
 
-              {engine.phase === "intro" ? (
-                <div className="mt-10 w-full max-w-md animate-fade-in">
-                  <IntroPanel
-                  first={first}
-                  timed={p.timed}
-                  durationMin={p.durationMin}
-                  expired={remaining === 0}
-                  starting={starting}
-                  onStart={() => (p.timed ? setConfirmStart(true) : void begin())}
-                  onFinish={() => void finish()}
-                />
-                </div>
+              {expired ? (
+                <>
+                  <p className="mt-6 text-ink-soft">The time for this interview has run out. Your answers are saved.</p>
+                  <Button className="mt-6" onClick={() => void finish()}>Get feedback</Button>
+                </>
               ) : (
                 <>
-                  <div className="mt-6 h-6 text-sm text-muted">
-                    {engine.phase === "thinking" ? <span className="animate-soft-pulse">…</span> : status}
-                  </div>
-                  {p.settings.captions && engine.interviewerText && (
-                    <p className="mt-4 max-w-xl font-serif text-[22px] leading-snug text-ink">{engine.interviewerText}</p>
-                  )}
-                  {engine.liveText && (engine.phase === "listening" || engine.phase === "paused" || engine.phase === "thinking") && (
-                    <p className="mt-6 max-w-xl text-[15px] text-muted">
-                      <span className="text-ink-soft">You: </span>
-                      {engine.liveText}
+                  {p.timed ? (
+                    <div className="mt-6 rounded-2xl border border-line bg-card p-5">
+                      <div className="font-medium">Timed interview · {p.durationMin} minutes</div>
+                      <ul className="mt-2 space-y-1.5 text-[15px] text-ink-soft">
+                        <li>The clock starts when you join and can&apos;t be paused.</li>
+                        <li>One interview is used from your plan at that moment, not before.</li>
+                        <li>Have a quiet place, a working microphone and {p.durationMin} free minutes.</li>
+                      </ul>
+                    </div>
+                  ) : (
+                    <p className="mt-6 text-[15px] text-ink-soft">
+                      {first} will introduce the format first. This interview is untimed: turn your microphone off whenever you need a moment, and {first} will wait.
                     </p>
                   )}
+                  {paywall && (
+                    <div className="mt-4 rounded-xl bg-paper-deep px-4 py-3 text-sm text-ink-soft">
+                      You have no interviews left on your plan. <a href="/pricing" className="text-accent hover:underline">See plans</a> or{" "}
+                      <a href="/contribute" className="text-accent hover:underline">share a real interview</a> to get one more. Nothing was used.
+                    </div>
+                  )}
+                  {engine.notice && <div className="mt-4 rounded-xl bg-sand-soft px-4 py-3 text-sm text-sand">{engine.notice}</div>}
+                  <div className="mt-6 flex flex-wrap gap-3">
+                    <Button onClick={() => (p.timed ? setConfirmStart(true) : void begin())} disabled={starting}>
+                      {starting ? "Joining…" : p.timed ? "Join and start the clock" : "Join now"}
+                    </Button>
+                    <a href={`/invites/${p.id}`} className="inline-flex items-center px-3 text-[15px] text-ink-soft hover:text-ink">Back</a>
+                  </div>
                 </>
               )}
             </div>
-          ) : (
-            <div className="flex w-full max-w-2xl flex-1 flex-col py-8">
-              {engine.phase === "intro" ? (
-                <div className="m-auto w-full max-w-md text-center">
-                  <Avatar name={p.persona.displayName} size={64} verified={p.persona.kind === "verified"} />
-                  <div className="mt-4">
-                    <IntroPanel
-                  first={first}
-                  timed={p.timed}
-                  durationMin={p.durationMin}
-                  expired={remaining === 0}
-                  starting={starting}
-                  onStart={() => (p.timed ? setConfirmStart(true) : void begin())}
-                  onFinish={() => void finish()}
-                />
-                  </div>
-                </div>
+          </div>
+        </main>
+
+        {confirmStart && (
+          <div className="fixed inset-0 z-20 flex items-center justify-center bg-ink/20 px-6">
+            <div className="w-full max-w-sm rounded-2xl bg-card p-6 shadow-xl">
+              <div className="font-serif text-xl">Start the clock?</div>
+              <p className="mt-2 text-[15px] text-ink-soft">
+                Your {p.durationMin} minutes start as soon as you confirm, and the interview can&apos;t be paused. One interview is used from your plan.
+              </p>
+              <div className="mt-6 flex justify-end gap-2">
+                <Button variant="ghost" onClick={() => setConfirmStart(false)}>Not yet</Button>
+                <Button onClick={() => void begin()} disabled={starting}>{starting ? "Starting…" : "Start now"}</Button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ----- In the call -----
+  const sIdx = Math.min(live.stageIndex, p.stages.length - 1);
+  const speaking = engine.phase === "speaking";
+  const listening = engine.phase === "listening";
+  const status = {
+    intro: "",
+    connecting: "Connecting…",
+    speaking: "",
+    thinking: "",
+    listening: text ? "" : engine.autoTurns || !engine.canListen ? "Listening" : "Listening · pause or press Done when you've finished",
+    paused: p.timed ? "Microphone off · the clock keeps running" : "Microphone off · take your time",
+    ended: "",
+  }[engine.phase];
+  const showYou = !!engine.liveText && (listening || engine.phase === "paused" || engine.phase === "thinking");
+
+  return (
+    <div className="fixed inset-0 flex flex-col bg-[#1c1b19] text-[#ece9e4]">
+      <div className="flex min-h-0 flex-1 gap-3 p-3 pb-0">
+        {/* Main stage: the interviewer, camera off */}
+        <div className="relative flex min-w-0 flex-1 items-center justify-center overflow-hidden rounded-2xl bg-[#2a2825]">
+          <div className="absolute left-4 top-4 flex items-center gap-2 rounded-lg bg-black/30 px-3 py-1.5 text-sm">
+            <span className="text-[#ece9e4]/70">
+              {sIdx + 1} of {p.stages.length}
+            </span>
+            <span>{p.stages[sIdx]?.label}</span>
+          </div>
+          {status && (
+            <div className="absolute left-1/2 top-4 -translate-x-1/2 rounded-full bg-black/30 px-3 py-1 text-sm text-[#ece9e4]/80">{status}</div>
+          )}
+          {(engine.notice || camError) && (
+            <div className="absolute left-1/2 top-14 max-w-lg -translate-x-1/2 rounded-xl bg-[#f3ead8] px-4 py-2 text-sm text-[#7a5f2e]">{engine.notice || camError}</div>
+          )}
+
+          <div className="flex flex-col items-center">
+            <SpeakingAvatar name={p.persona.displayName} size={148} active={speaking} levelRef={engine.levelRef} color="rgba(196, 140, 110, 0.45)" />
+            {engine.phase === "thinking" && <span className="mt-6 animate-soft-pulse text-[#ece9e4]/60">…</span>}
+          </div>
+
+          <div className="absolute bottom-4 left-4 flex items-center gap-2 rounded-lg bg-black/30 px-3 py-1.5 text-sm">
+            <span>{p.persona.displayName}</span>
+            <span className="text-[#ece9e4]/60">{p.persona.kind === "verified" ? "AI twin" : "AI interviewer"}</span>
+          </div>
+
+          {/* Captions */}
+          {(text ? p.panel !== "chat" : captions) && (engine.interviewerText || showYou) && (
+            <div className="absolute bottom-16 left-4 right-4 flex justify-center md:right-[18rem]">
+            <div className="w-full max-w-3xl space-y-1 rounded-xl bg-black/55 px-5 py-3 text-[17px] leading-relaxed">
+              {showYou ? (
+                <p>
+                  <span className="font-medium">You: </span>
+                  <span className="text-[#ece9e4]/85">{engine.liveText}</span>
+                </p>
               ) : (
-                <div className="space-y-5">
+                <p>
+                  <span className="font-medium">{first}: </span>
+                  {engine.interviewerText}
+                </p>
+              )}
+            </div>
+            </div>
+          )}
+
+          {/* Self view */}
+          <div className="absolute bottom-4 right-4 aspect-video w-52 overflow-hidden rounded-xl bg-[#3a3733] ring-1 ring-white/10 md:w-64">
+            {cam ? (
+              <SelfVideo stream={cam} />
+            ) : (
+              <div className="flex h-full items-center justify-center">
+                <SpeakingAvatar name={you} size={56} active={listening && !text} levelRef={engine.levelRef} color="rgba(127, 154, 132, 0.55)" />
+              </div>
+            )}
+            <span className="absolute bottom-1.5 left-2 flex items-center gap-1 rounded bg-black/40 px-1.5 py-0.5 text-xs">
+              {micOff && !text && <I.MicOff width={12} height={12} />}
+              You
+            </span>
+          </div>
+        </div>
+
+        {/* Side panel */}
+        {p.panel !== "none" && (
+          <aside className="flex w-[360px] shrink-0 flex-col overflow-hidden rounded-2xl bg-paper text-ink">
+            <div className="flex items-center justify-between border-b border-line px-5 py-3">
+              <span className="font-medium">
+                {p.panel === "chat" ? (text ? "Interview" : "Type instead") : p.panel === "notes" ? (p.workspace === "code" ? "Code" : "Notes") : "Assessor view"}
+              </span>
+              <button aria-label="Close panel" className="text-muted hover:text-ink" onClick={() => p.setPanel("none")}>
+                <I.Close width={18} height={18} />
+              </button>
+            </div>
+
+            {p.panel === "chat" && (
+              <>
+                <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
                   {live.turns.map((t) => (
                     <div key={t.id} className={cx("flex", t.speaker === "candidate" && "justify-end")}>
-                      <div
-                        className={cx(
-                          "max-w-[85%] rounded-2xl px-4 py-3 text-[15px] leading-relaxed",
-                          t.speaker === "interviewer" ? "bg-card border border-line" : "bg-accent-soft text-ink",
-                        )}
-                      >
+                      <div className={cx("max-w-[88%] rounded-2xl px-3.5 py-2.5 text-[14px] leading-relaxed", t.speaker === "interviewer" ? "border border-line bg-card" : "bg-accent-soft")}>
                         {t.text}
                       </div>
                     </div>
                   ))}
                   {engine.phase === "thinking" && engine.liveText && !live.turns.some((t) => t.text === engine.liveText) && (
                     <div className="flex justify-end">
-                      <div className="max-w-[85%] rounded-2xl bg-accent-soft px-4 py-3 text-[15px]">{engine.liveText}</div>
+                      <div className="max-w-[88%] rounded-2xl bg-accent-soft px-3.5 py-2.5 text-[14px]">{engine.liveText}</div>
                     </div>
                   )}
                   {engine.phase === "thinking" && (
-                    <div className="max-w-[85%] rounded-2xl border border-line bg-card px-4 py-3 text-[15px] text-ink-soft">
-                      {engine.interviewerText && !live.turns.some((t) => t.text === engine.interviewerText.trim()) ? (
-                        engine.interviewerText
-                      ) : (
-                        <span className="animate-soft-pulse">…</span>
-                      )}
+                    <div className="max-w-[88%] rounded-2xl border border-line bg-card px-3.5 py-2.5 text-[14px] text-ink-soft">
+                      {engine.interviewerText && !live.turns.some((t) => t.text === engine.interviewerText.trim()) ? engine.interviewerText : <span className="animate-soft-pulse">…</span>}
                     </div>
                   )}
                   <div ref={transcriptEnd} />
                 </div>
-              )}
-            </div>
-          )}
-        </main>
-
-        {p.panel === "notes" && (
-          <aside className="flex w-full max-w-[440px] flex-col border-l border-line bg-card">
-            <div className="flex items-center justify-between border-b border-line px-5 py-3">
-              <span className="font-medium">{p.workspace === "code" ? "Code" : "Notes"}</span>
-              <button className="text-sm text-muted hover:text-ink" onClick={() => p.setPanel("none")}>Close</button>
-            </div>
-            <textarea
-              value={p.notes}
-              onChange={(e) => p.setNotes(e.target.value)}
-              spellCheck={p.workspace !== "code"}
-              placeholder={p.workspace === "code" ? "Write code or pseudocode here…" : "Structure, numbers, notes…"}
-              className={cx("flex-1 resize-none bg-card px-5 py-4 text-[14px] leading-relaxed outline-none", p.workspace === "code" && "font-mono")}
-            />
-            <div className="border-t border-line px-5 py-3 text-sm">
-              {engine.kind === "livekit" ? (
-                <Button variant="secondary" onClick={() => engine.sendText(`Here is what I wrote:\n${p.notes}`)} disabled={!p.notes.trim()}>
-                  Share with {first}
-                </Button>
-              ) : (
-                <label className="flex items-center gap-2 text-ink-soft">
-                  <input type="checkbox" checked={p.shareNotes} onChange={(e) => p.setShareNotes(e.target.checked)} />
-                  Share with my next answer
-                </label>
-              )}
-            </div>
-          </aside>
-        )}
-
-        {p.settings.assessorLens && engine.phase !== "intro" && (
-          <aside className="hidden w-[300px] border-l border-line bg-paper px-5 py-5 lg:block">
-            <div className="flex items-center justify-between">
-              <span className="font-medium">Assessor view</span>
-              <Badge>Demo</Badge>
-            </div>
-            <p className="mt-1 text-xs text-muted">Grader: {p.modelName.replace("interviewer", "grader")}</p>
-            <ul className="mt-4 space-y-3">
-              {live.coverage.map((c) => (
-                <li key={c.id}>
-                  <div className="text-sm">
-                    {c.label}
-                    {c.mustCover && <span className="text-muted"> ·</span>}
+                <div className="border-t border-line p-3">
+                  <textarea
+                    value={draft}
+                    rows={3}
+                    onChange={(e) => setDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault();
+                        submitDraft();
+                      }
+                    }}
+                    placeholder="Type your answer. Enter to send."
+                    className="w-full resize-none rounded-xl border border-line-strong bg-card px-3 py-2 text-[14px] outline-none focus:border-accent"
+                    disabled={engine.phase === "thinking" || engine.phase === "speaking"}
+                  />
+                  <div className="mt-2 flex justify-end">
+                    <Button className="px-4 py-1.5 text-sm" onClick={submitDraft} disabled={!draft.trim() || engine.phase === "thinking" || engine.phase === "speaking"}>
+                      Send
+                    </Button>
                   </div>
-                  <Level level={Math.max(0, c.level)} showLabel={false} />
-                </li>
-              ))}
-            </ul>
-            {live.coachNote && (
-              <div className="mt-6">
-                <div className="text-xs uppercase tracking-wide text-muted">Note to interviewer</div>
-                <p className="mt-1 text-xs leading-relaxed text-ink-soft">{live.coachNote.replace("[coach] ", "")}</p>
+                </div>
+              </>
+            )}
+
+            {p.panel === "notes" && (
+              <>
+                <textarea
+                  value={p.notes}
+                  onChange={(e) => p.setNotes(e.target.value)}
+                  spellCheck={p.workspace !== "code"}
+                  placeholder={p.workspace === "code" ? "Write code or pseudocode here…" : "Structure, numbers, notes…"}
+                  className={cx("flex-1 resize-none bg-card px-5 py-4 text-[14px] leading-relaxed outline-none", p.workspace === "code" && "font-mono")}
+                />
+                <div className="border-t border-line px-5 py-3 text-sm">
+                  {engine.kind === "livekit" ? (
+                    <Button variant="secondary" onClick={() => engine.sendText(`Here is what I wrote:\n${p.notes}`)} disabled={!p.notes.trim()}>
+                      Share with {first}
+                    </Button>
+                  ) : (
+                    <label className="flex items-center gap-2 text-ink-soft">
+                      <input type="checkbox" checked={p.shareNotes} onChange={(e) => p.setShareNotes(e.target.checked)} />
+                      Share with my next answer
+                    </label>
+                  )}
+                </div>
+              </>
+            )}
+
+            {p.panel === "assessor" && (
+              <div className="flex-1 overflow-y-auto px-5 py-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-muted">Grader: {p.modelName.replace("interviewer", "grader")}</span>
+                  <Badge>Demo</Badge>
+                </div>
+                <ul className="mt-4 space-y-3">
+                  {live.coverage.map((c) => (
+                    <li key={c.id}>
+                      <div className="text-sm">{c.label}</div>
+                      <Level level={Math.max(0, c.level)} showLabel={false} />
+                    </li>
+                  ))}
+                </ul>
+                {live.coachNote && (
+                  <div className="mt-6">
+                    <div className="text-xs uppercase tracking-wide text-muted">Note to interviewer</div>
+                    <p className="mt-1 text-xs leading-relaxed text-ink-soft">{live.coachNote.replace("[coach] ", "")}</p>
+                  </div>
+                )}
               </div>
             )}
           </aside>
         )}
       </div>
 
-      {engine.phase !== "intro" && !ending && (
-        <footer className="border-t border-line bg-paper px-6 py-4">
-          {typing && (
-            <div className="mx-auto mb-3 flex max-w-2xl gap-2">
-              <textarea
-                value={draft}
-                rows={text ? 3 : 2}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    submitDraft();
-                  }
-                }}
-                placeholder="Type your answer. Enter to send, Shift+Enter for a new line."
-                className="flex-1 resize-none rounded-xl border border-line-strong bg-card px-3.5 py-2.5 text-[15px] outline-none focus:border-accent"
-                disabled={engine.phase === "thinking" || engine.phase === "speaking"}
-              />
-              <Button className="self-end" onClick={submitDraft} disabled={!draft.trim() || engine.phase === "thinking" || engine.phase === "speaking"}>Send</Button>
-            </div>
-          )}
-          <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-center gap-2">
-            {!text && !engine.autoTurns && engine.canListen && (
-              <Button onClick={engine.submitNow} disabled={engine.phase !== "listening" || !engine.liveText}>Done answering</Button>
-            )}
-            {!text &&
-              (p.timed ? (
-                <span className="px-3 text-sm text-muted">Timed · no pausing</span>
-              ) : engine.phase === "paused" ? (
-                <Button variant="secondary" onClick={engine.resume}>Resume</Button>
-              ) : (
-                <Button variant="secondary" onClick={engine.pause} disabled={engine.phase !== "listening"}>Pause</Button>
-              ))}
-            {!text && (
-              <Button variant="ghost" onClick={engine.repeat} disabled={engine.phase === "thinking"}>Repeat question</Button>
-            )}
-            {!text && (
-              <Button variant="ghost" onClick={() => setTyping(!typing)}>{typing ? "Hide typing" : "Type instead"}</Button>
-            )}
-            {p.workspace !== "none" && (
-              <Button variant="ghost" onClick={() => p.setPanel(p.panel === "notes" ? "none" : "notes")}>
-                {p.workspace === "code" ? "Code" : "Notes"}
-              </Button>
-            )}
-          </div>
-          <p className="mt-3 text-center text-xs text-muted">
-            {p.persona.kind === "verified" ? "AI twin created with the interviewer's consent" : "AI interviewer, not a real person"} · audio is not recorded
-            {p.timed ? " · timed: the clock keeps running" : p.mode === "coach" ? " · coach mode: ask for a hint any time" : ""}
-          </p>
-        </footer>
-      )}
-
-      {confirmStart && (
-        <div className="fixed inset-0 z-20 flex items-center justify-center bg-ink/20 px-6">
-          <div className="w-full max-w-sm rounded-2xl bg-card p-6 shadow-xl">
-            <div className="font-serif text-xl">Start the clock?</div>
-            <p className="mt-2 text-[15px] text-ink-soft">
-              Your {p.durationMin} minutes start as soon as you confirm, and the interview can&apos;t be paused. One interview is used from your plan.
-            </p>
-            <div className="mt-6 flex justify-end gap-2">
-              <Button variant="ghost" onClick={() => setConfirmStart(false)}>Not yet</Button>
-              <Button onClick={() => void begin()} disabled={starting}>{starting ? "Starting…" : "Start now"}</Button>
-            </div>
-          </div>
+      {/* Control bar */}
+      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4 px-5 py-4">
+        <div className="min-w-0 truncate text-sm text-[#ece9e4]/80">
+          <span className={cx("tabular-nums", remaining !== null && remaining < 120000 && "text-[#e0b87a]")}>
+            {remaining !== null ? `${fmtClock(remaining)} left` : p.settings.showTimer ? fmtClock(elapsed * 1000) : ""}
+          </span>
+          {(remaining !== null || p.settings.showTimer) && <span className="mx-2 text-[#ece9e4]/40">|</span>}
+          <span>{p.jobTitle}</span>
         </div>
-      )}
+
+        <div className="flex items-center gap-3">
+          {!text && (
+            <CallButton label={micOff ? "Turn on microphone" : "Turn off microphone"} onClick={toggleMic} off={micOff}>
+              {micOff ? <I.MicOff /> : <I.Mic />}
+            </CallButton>
+          )}
+          <CallButton label={cam ? "Turn off camera" : "Turn on camera"} onClick={toggleCam} off={!cam}>
+            {cam ? <I.Cam /> : <I.CamOff />}
+          </CallButton>
+          {!text && (
+            <CallButton label={captions ? "Turn off captions" : "Turn on captions"} onClick={() => setCaptions(!captions)} off={false}>
+              <span className={cx(!captions && "opacity-50")}><I.Captions /></span>
+            </CallButton>
+          )}
+          {!text && (
+            <CallButton label="Repeat the question" onClick={engine.repeat} disabled={engine.phase === "thinking"}>
+              <I.Repeat />
+            </CallButton>
+          )}
+          {!text && !engine.autoTurns && engine.canListen && listening && engine.liveText && (
+            <button onClick={engine.submitNow} className="h-12 rounded-full bg-[#ece9e4] px-5 text-[15px] font-medium text-[#1c1b19] hover:bg-white">
+              Done answering
+            </button>
+          )}
+          <CallButton label="Leave the interview" onClick={() => setConfirmEnd(true)} tone="leave" disabled={ending}>
+            <I.Leave />
+          </CallButton>
+        </div>
+
+        <div className="flex items-center justify-end gap-1">
+          <CallButton label={text ? "Interview chat" : "Type instead"} tone="panel" off={p.panel !== "chat"} onClick={() => togglePanel("chat")}>
+            <I.Chat />
+          </CallButton>
+          {p.workspace !== "none" && (
+            <CallButton label={p.workspace === "code" ? "Code" : "Notes"} tone="panel" off={p.panel !== "notes"} onClick={() => togglePanel("notes")}>
+              {p.workspace === "code" ? <I.Code /> : <I.Notes />}
+            </CallButton>
+          )}
+          {p.settings.assessorLens && (
+            <CallButton label="Assessor view (demo)" tone="panel" off={p.panel !== "assessor"} onClick={() => togglePanel("assessor")}>
+              <I.Insight />
+            </CallButton>
+          )}
+        </div>
+      </div>
 
       {confirmEnd && !ending && (
-        <div className="fixed inset-0 z-20 flex items-center justify-center bg-ink/20 px-6">
-          <div className="w-full max-w-sm rounded-2xl bg-card p-6 shadow-xl">
-            <div className="font-serif text-xl">End the interview?</div>
+        <div className="fixed inset-0 z-20 flex items-center justify-center bg-black/40 px-6">
+          <div className="w-full max-w-sm rounded-2xl bg-card p-6 text-ink shadow-xl">
+            <div className="font-serif text-xl">Leave the interview?</div>
             <p className="mt-2 text-[15px] text-ink-soft">Your answers so far are saved, and you&apos;ll get feedback on them.</p>
             <div className="mt-6 flex justify-end gap-2">
-              <Button variant="ghost" onClick={() => setConfirmEnd(false)}>Keep going</Button>
-              <Button onClick={() => { setConfirmEnd(false); void finish(); }}>End and get feedback</Button>
+              <Button variant="ghost" onClick={() => setConfirmEnd(false)}>Stay</Button>
+              <Button
+                onClick={() => {
+                  setConfirmEnd(false);
+                  void finish();
+                }}
+              >
+                Leave and get feedback
+              </Button>
             </div>
           </div>
         </div>
       )}
 
       {ending && (
-        <div className="fixed inset-0 z-20 flex items-center justify-center bg-paper/95 px-6">
-          <div className="max-w-sm text-center animate-fade-in">
+        <div className="fixed inset-0 z-20 flex items-center justify-center bg-[#1c1b19] px-6">
+          <div className="max-w-sm animate-fade-in text-center">
             <div className="font-serif text-2xl">Thank you. That&apos;s the end of the interview.</div>
-            <p className="mt-3 text-ink-soft">Take a breath. Your feedback is being prepared.</p>
+            <p className="mt-3 text-[#ece9e4]/70">Take a breath. Your feedback is being prepared.</p>
           </div>
         </div>
       )}
-    </div>
-  );
-}
-
-function IntroPanel({
-  first,
-  timed,
-  durationMin,
-  expired,
-  starting,
-  onStart,
-  onFinish,
-}: {
-  first: string;
-  timed: boolean;
-  durationMin: number;
-  expired: boolean;
-  starting: boolean;
-  onStart: () => void;
-  onFinish: () => void;
-}) {
-  if (timed && expired) {
-    return (
-      <div>
-        <p className="text-ink-soft">The time for this interview has run out. Your answers are saved.</p>
-        <Button className="mt-6" onClick={onFinish}>Get feedback</Button>
-      </div>
-    );
-  }
-  if (!timed) {
-    return (
-      <div>
-        <p className="text-ink-soft">
-          When you&apos;re ready, start the interview. {first} will introduce the format first. This interview is untimed, so you can pause at any point.
-        </p>
-        <Button className="mt-6" onClick={onStart} disabled={starting}>{starting ? "Starting…" : "Start the interview"}</Button>
-      </div>
-    );
-  }
-  return (
-    <div className="text-left">
-      <div className="rounded-2xl border border-line bg-card p-5">
-        <div className="font-medium">Timed interview · {durationMin} minutes</div>
-        <ul className="mt-3 space-y-2 text-[15px] text-ink-soft">
-          <li>The clock starts when you press Start and can&apos;t be paused.</li>
-          <li>One interview is used from your plan at that moment, not before.</li>
-          <li>Before you start, make sure you have a quiet place, a working microphone, and {durationMin} free minutes.</li>
-        </ul>
-      </div>
-      <div className="mt-6 text-center">
-        <Button onClick={onStart} disabled={starting}>Start the timed interview</Button>
-      </div>
     </div>
   );
 }

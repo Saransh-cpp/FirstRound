@@ -41,6 +41,7 @@ export default function Pricing() {
   const trial = trialDaysLeft(db);
   const credits = creditBalance(db);
   const active = subscriptionActive(db);
+  const guest = !db.profile.onboarded;
 
   return (
     <div className="space-y-12">
@@ -50,7 +51,8 @@ export default function Pricing() {
       <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
         {TIERS.map((t) => {
           const current =
-            (t.id === "free" && plan === "free") || (t.id === "pack" && plan === "pack") || (t.id === plan && active);
+            !guest &&
+            ((t.id === "free" && plan === "free") || (t.id === "pack" && plan === "pack") || (t.id === plan && active));
           return (
             <Card key={t.id} className={`flex flex-col ${current ? "border-accent" : ""}`}>
               <div className="flex items-center justify-between">
@@ -63,15 +65,15 @@ export default function Pricing() {
                 {t.features.map((f) => <li key={f}>{f}</li>)}
               </ul>
               <div className="mt-6">
-                {t.id === "free" && plan !== "free" && <PlanButton action="free" variant="secondary">Switch to free</PlanButton>}
-                {t.id === "pack" && <PlanButton action="pack" variant={plan === "pack" ? "secondary" : "primary"}>{credits > 0 ? `Add 10 (you have ${credits})` : "Buy pack"}</PlanButton>}
+                {t.id === "free" && plan !== "free" && <PlanButton guest={guest} action="free" variant="secondary">Switch to free</PlanButton>}
+                {t.id === "pack" && <PlanButton guest={guest} action="pack" variant={plan === "pack" ? "secondary" : "primary"}>{credits > 0 ? `Add 10 (you have ${credits})` : "Buy pack"}</PlanButton>}
                 {t.id === "pro" &&
                   (plan === "pro" && active ? (
-                    trial !== null ? <PlanButton action="pro">Subscribe · {trial} trial days left</PlanButton> : <div className="text-center text-sm text-muted">Active</div>
+                    trial !== null ? <PlanButton guest={guest} action="pro">Subscribe · {trial} trial days left</PlanButton> : <div className="text-center text-sm text-muted">Active</div>
                   ) : (
-                    <PlanButton action={db.profile.trialEndsAt ? "pro" : "trial"}>{db.profile.trialEndsAt ? "Subscribe" : "Start free week"}</PlanButton>
+                    <PlanButton guest={guest} action={db.profile.trialEndsAt ? "pro" : "trial"}>{db.profile.trialEndsAt ? "Subscribe" : "Start free week"}</PlanButton>
                   ))}
-                {t.id === "proplus" && (plan === "proplus" && active ? <div className="text-center text-sm text-muted">Active</div> : <PlanButton action="proplus" variant="secondary">Choose Pro+</PlanButton>)}
+                {t.id === "proplus" && (plan === "proplus" && active ? <div className="text-center text-sm text-muted">Active</div> : <PlanButton guest={guest} action="proplus" variant="secondary">Choose Pro+</PlanButton>)}
               </div>
             </Card>
           );

@@ -1,3 +1,4 @@
+import { requireInterviewReady } from "@/lib/guard";
 import { readDB, updateDB } from "@/lib/db";
 import { entitlementFor } from "@/lib/entitlements";
 
@@ -6,6 +7,8 @@ import { entitlementFor } from "@/lib/entitlements";
  * and for timed interviews the moment the clock starts.
  */
 export async function POST(_req: Request, ctx: RouteContext<"/api/interviews/[id]/start">) {
+  const denied = requireInterviewReady();
+  if (denied) return denied;
   const { id } = await ctx.params;
   const db = readDB();
   const iv = db.interviews[id];

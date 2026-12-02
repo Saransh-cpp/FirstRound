@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Avatar, Badge, Button, Card, Chip, Choice, Label, Notice, Select, Textarea } from "./ui";
+import { backgroundLine } from "@/lib/view";
 import { FIELDS, fieldCompetencies, LENGTH_LABEL, LENGTH_MINUTES } from "@/lib/fields";
 import { FIELD_IDS, type Difficulty, type FieldId, type Job, type Length, type Medium, type Mode, type Persona } from "@/lib/types";
 
@@ -15,7 +16,13 @@ export function PracticeWizard({
   canLoop,
   paid,
   freeLeft,
+  goals,
+  initialGoalId,
+  initialFocus,
 }: {
+  goals: { id: string; title: string }[];
+  initialGoalId?: string;
+  initialFocus: string[];
   initialText: string;
   samples: { company: string; label: string; text: string }[];
   canLoop: boolean;
@@ -34,7 +41,8 @@ export function PracticeWizard({
   const [length, setLength] = useState<Length>(paid ? "standard" : "short");
   const [difficulty, setDifficulty] = useState<Difficulty>("realistic");
   const [medium, setMedium] = useState<Medium>("voice");
-  const [focus, setFocus] = useState<string[]>([]);
+  const [focus, setFocus] = useState<string[]>(initialFocus);
+  const [goalId, setGoalId] = useState(initialGoalId ?? "");
   const [loop, setLoop] = useState(false);
   const [timed, setTimed] = useState(false);
   const [busy, setBusy] = useState("");
@@ -74,7 +82,7 @@ export function PracticeWizard({
     const url = loop ? "/api/loops" : "/api/interviews";
     const res = await fetch(url, {
       method: "POST",
-      body: JSON.stringify({ jobAdText: text, job, personaId, mode, length, difficulty, medium, focus, timed }),
+      body: JSON.stringify({ jobAdText: text, job, personaId, mode, length, difficulty, medium, focus, timed, goalId: goalId || undefined }),
     });
     const data = await res.json();
     setBusy("");
@@ -88,6 +96,7 @@ export function PracticeWizard({
     <div className="mx-auto max-w-3xl">
       <div className="mb-8">
         <h1 className="font-serif text-[34px]">Set up a practice interview</h1>
+        {goalId && <p className="mt-1 text-ink-soft">For your goal: {goals.find((g) => g.id === goalId)?.title}</p>}
         <div className="mt-4 flex gap-6 text-sm">
           {STEP_LABELS.map((s, i) => (
             <span key={s} className={i === step ? "text-ink" : i < step ? "text-ink-soft" : "text-muted"}>
@@ -162,12 +171,12 @@ export function PracticeWizard({
                       <span>
                         {p.displayName}
                         <span className="ml-2 text-sm font-normal text-ink-soft">
-                          {p.kind === "general" ? "General interviewer" : p.kind === "senior" ? "Tough senior expert" : `${p.role} · ${p.team}`}
+                          {p.kind === "general" ? "General interviewer" : p.kind === "senior" ? "Tough senior expert" : p.headline}
                         </span>
                       </span>
                     </span>
                   }
-                  description={<span className="ml-[52px] block">{p.style.join(" · ")}</span>}
+                  description={<span className="ml-[52px] block">{backgroundLine(p) || p.about}</span>}
                   aside={
                     p.kind === "verified" ? <Badge tone="sage">Verified twin</Badge> : p.kind === "role_based" ? <Badge>Your next interviewer</Badge> : null
                   }
@@ -186,13 +195,13 @@ export function PracticeWizard({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <div className="font-medium">Know who will interview you?</div>
-                  <div className="text-sm text-ink-soft">Paste their public profile text and we&apos;ll model the interviewer on their role and style.</div>
+                  <div className="text-sm text-ink-soft">Paste the text of their public profile (for example their LinkedIn page) and we&apos;ll model the interviewer on their professional background.</div>
                 </div>
                 <Button variant="secondary" onClick={() => setShowTwin(true)}>Model my interviewer</Button>
               </div>
             ) : (
               <div className="space-y-3">
-                <Label hint="We keep only role-level details (role, team, focus, style). Names and personal details are dropped and the text isn't stored.">
+                <Label hint="We keep their professional background: roles, employers, education, skills. Their name, contact details and anything personal are dropped, and the pasted text isn't stored.">
                   Public profile text
                 </Label>
                 <Textarea rows={6} value={profileText} onChange={(e) => setProfileText(e.target.value)} placeholder="e.g. the 'About' and 'Experience' sections of their public profile" />
@@ -282,6 +291,18 @@ export function PracticeWizard({
               ))}
             </div>
           </div>
+
+          {goals.length > 0 && (
+            <div>
+              <Label hint="Optional. The interview counts towards this goal's progress.">Goal</Label>
+              <Select value={goalId} onChange={(e) => setGoalId(e.target.value)}>
+                <option value="">No goal</option>
+                {goals.map((g) => (
+                  <option key={g.id} value={g.id}>{g.title}</option>
+                ))}
+              </Select>
+            </div>
+          )}
 
           <Card className="bg-paper">
             <label className={`flex items-start gap-3 ${canLoop ? "" : "opacity-60"}`}>

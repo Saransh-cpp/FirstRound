@@ -1,3 +1,4 @@
+import { requireProfile } from "@/lib/guard";
 import { updateDB } from "@/lib/db";
 
 /**
@@ -5,6 +6,8 @@ import { updateDB } from "@/lib/db";
  * Production: Stripe Checkout (payment mode for packs, subscription mode for Pro/Pro+).
  */
 export async function POST(req: Request) {
+  const denied = requireProfile();
+  if (denied) return denied;
   const { action } = (await req.json()) as { action: "trial" | "pack" | "pro" | "proplus" | "free" };
   const profile = updateDB((db) => {
     const now = new Date();

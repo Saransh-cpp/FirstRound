@@ -1,6 +1,5 @@
 import Link from "next/link";
-import { Logo } from "@/components/logo";
-import { Footer } from "@/components/nav";
+import { Footer, SiteHeader } from "@/components/nav";
 import { Avatar, Badge, LinkButton } from "@/components/ui";
 import { readDB } from "@/lib/db";
 import { FIELDS } from "@/lib/fields";
@@ -13,14 +12,7 @@ export default function Landing() {
   const start = onboarded ? "/home" : "/onboarding";
   return (
     <>
-      <header className="mx-auto flex w-full max-w-6xl items-center gap-6 px-6 py-6">
-        <Logo />
-        <nav className="ml-auto flex items-center gap-6 text-[15px] text-ink-soft">
-          <Link href="/pricing" className="hover:text-ink">Pricing</Link>
-          <Link href="/models" className="hover:text-ink">Models</Link>
-          <Link href={start} className="hover:text-ink">{onboarded ? "Open app" : "Sign in"}</Link>
-        </nav>
-      </header>
+      <SiteHeader />
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-6">
         <section className="grid items-center gap-12 py-16 md:grid-cols-[1.1fr_1fr] md:py-24">
@@ -49,7 +41,7 @@ export default function Landing() {
               <div>
                 <div className="font-medium">Lena Moser <Badge className="ml-1">AI interviewer</Badge></div>
                 <div className="text-sm text-ink-soft">Senior Backend Engineer · Payments platform</div>
-                <div className="mt-1 text-sm text-muted">Calm · asks about trade-offs</div>
+                <div className="mt-1 text-sm text-muted">Previously Paystream AG · EPFL</div>
               </div>
             </div>
             <ol className="mt-6 space-y-2 text-[15px] text-ink-soft">
