@@ -18,7 +18,7 @@ import type {
   Stage,
 } from "./types";
 import { FIELDS } from "./fields";
-import { COMPANIES } from "./seed";
+import { COMPANIES, roundPhrase } from "./companies";
 
 const SKILLS = [
   "Python", "Java", "C++", "C#", "Go", "Rust", "JavaScript", "TypeScript", "React", "Node.js", "SQL", "PostgreSQL",
@@ -66,13 +66,14 @@ const FIELD_WORDS: Record<FieldId, string[]> = {
   swe: ["software", "backend", "frontend", "developer", "api", "full-stack", "full stack", "java", "typescript", "react", "microservice", "cloud"],
   data: ["data scien", "data analy", "machine learning", " ml ", "statistics", "sql", "analytics", "model", "pytorch"],
   consulting: ["consult", "strategy", "client", "case", "engagement"],
-  finance: ["m&a", "investment bank", "valuation", "finance", "accounting", "equity", "trading"],
+  finance: ["m&a", "investment bank", "valuation", "finance", "accounting", "equity research", "superday"],
   product: ["product manager", "product management", "roadmap", "product owner"],
   hardware: ["embedded", "hardware", "electronic", "pcb", "firmware", "robot", "fpga", "control systems"],
   research: ["phd", "doctoral", "research assistant", "publication", "postdoc"],
+  quant: ["quantitative trad", "quant ", "trader", "market-making", "market making", "probability", "options theory"],
   behavioural: [],
 };
-const CITIES = ["Zurich", "Zürich", "Geneva", "Lausanne", "Basel", "Bern", "Lugano", "Berlin", "London", "Paris", "Munich", "Remote"];
+const CITIES = ["Zurich", "Zürich", "Geneva", "Lausanne", "Basel", "Bern", "Lugano", "Zug", "Neuchâtel", "Fribourg", "Berlin", "London", "Paris", "Munich", "Remote"];
 
 export function mockAnalyzeJob(text: string): Job {
   const lower = ` ${text.toLowerCase()} `;
@@ -159,7 +160,10 @@ const STAGE_COMPS: Record<string, string[]> = {
   work: ["research_depth"],
   fit: ["fit"],
   motivation: ["motivation"],
-  technical: ["problem_solving", "system_design", "testing", "sql_data", "statistics", "modelling", "accounting", "valuation", "fundamentals", "design", "debugging"],
+  technical: ["problem_solving", "system_design", "testing", "sql_data", "statistics", "modelling", "accounting", "valuation", "fundamentals", "design", "debugging", "probability", "quant"],
+  requirements: ["system_design", "modelling", "design"],
+  tradeoffs: ["system_design", "modelling", "design"],
+  game: ["decisions"],
   case: ["structuring", "quant", "insight"],
   synthesis: ["synthesis"],
   product: ["product_sense", "prioritisation"],
@@ -180,6 +184,9 @@ const STAGE_DEFAULT_Q: Record<string, string> = {
   behavioural: "Tell me about a time something went wrong on a project you were responsible for.",
   stories: "Describe a disagreement with a teammate and how you handled it.",
   questions: "We're nearly at the end. What questions do you have for me?",
+  requirements: "Here's the problem for today: design a small service that lets people book and cancel appointments. What would you like to clarify first?",
+  tradeoffs: "If usage grew ten times, what would break first, and how would you notice?",
+  game: "Let's play a quick game. I roll a fair die and pay you the number shown, in francs. Make me a two-sided market on this game.",
 };
 
 export function mockPlanQuestions(stages: Stage[], competencies: Competency[], retrieved: QuestionItem[], drill?: string): PlannedQuestion[] {
@@ -220,7 +227,8 @@ export function mockOpening(iv: Interview, persona: Persona, company?: Company) 
   const timing = iv.timed
     ? `We have ${iv.durationMin} minutes.`
     : "There's no time limit, and you can pause whenever you need.";
-  return `Hi, ${who}. We'll talk about ${middle.join(", then ")}, and you'll have time for questions at the end. ${timing} To start, could you briefly introduce yourself?`;
+  const round = iv.round ? ` This is the ${roundPhrase(iv.round.label)} for the ${iv.job.title} role.` : "";
+  return `Hi, ${who}.${round} We'll talk about ${middle.join(", then ")}, and you'll have time for questions at the end. ${timing} To start, could you briefly introduce yourself?`;
 }
 
 const ACKS = ["Thanks.", "Okay, thank you.", "That makes sense.", "Thanks for walking me through that.", "Okay."];

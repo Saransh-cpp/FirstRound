@@ -25,9 +25,11 @@ Force a mode with `FIRSTROUND_LLM=api|cli|offline`. The CLI mode runs on your pe
 
 **Home and goals.** Home is configurable (Customize): a weekly interview target, the areas you want to practise next, and which sections show. Goals such as "Get an internship at Jump" collect interviews (new ones via *Add an interview*, or past ones), and progress, readiness over time and current levels are computed from their reports.
 
-**The interview room** looks like a video call: a pre-join screen ("Ready to join?") with your camera preview, then a call with the interviewer's camera off, your self-view (camera on or off, shown only to you, never recorded or sent), captions, and side panels for typing, notes or code, and the demo assessor view.
+**The interview room** looks like a video call: a pre-join screen ("Ready to join?") with your camera preview, then a call with the interviewer's camera off, your self-view (camera on or off, shown only to you, never recorded or sent), captions, and side panels for typing, notes or code, and the assessor view.
 
-**Interviewer profiles** show a professional background like a LinkedIn page: current role, previous roles, education, skills and languages. "Model my interviewer" builds this from a pasted public profile; contact details and anything personal are dropped, the display name is a pseudonym, and the pasted text isn't stored.
+**Company guides and rounds.** Explore lists one guide per exact role (16 fictional companies, 19 roles, in `src/lib/companies.ts`) with a search bar and field filters. Each guide shows the role's whole hiring process. Practice asks which round to simulate, and each round gets its own interviewer, stage shape (recruiter call, system design, project deep-dive…) and focus. Online assessments and take-home exercises are listed so candidates know they're coming, but they can't be selected and the API refuses them: Firstround practises live interviews only. Jobs without a guide use the usual process for their field. *The whole process* (Pro) creates every interview round in order, then a committee debrief.
+
+**Interviewer profiles** show a professional background like a LinkedIn page: current role, previous roles, education, skills and languages. "Who will interview you?" on the job step (or "Model my interviewer" later) builds this from a title, a few lines or a pasted public profile; contact details and anything personal are dropped, the display name is a pseudonym, and the pasted text isn't stored.
 
 **Timed and untimed interviews.** Untimed interviews move by stage and can be paused. Timed interviews (10, 20 or 30 minutes) show a countdown, can't be paused, and the interviewer closes when time is up. Joining the room uses nothing; an interview is used from the plan only when the candidate presses Start, after a clear warning and a confirmation for timed ones.
 
@@ -57,12 +59,12 @@ Models used underneath: `claude-haiku-5-5` for live interviewer turns (thinking 
 
 ## Pages
 
-`/` landing · `/onboarding` · `/home` · `/practice` (job → interviewer → format; full loops on Pro) · `/invites/[id]` · `/interviewers/[id]` · `/interviews/[id]/room` · `/interviews/[id]/report` · `/progress` · `/explore` · `/companies/[slug]` · `/contribute` · `/models` · `/pricing` · `/loops/[id]` · `/org/recruiter` · `/org/campus` · `/settings`
+`/` landing · `/onboarding` · `/home` · `/practice` (job → round → interviewer → format; the job step takes the company, role, ad and, optionally, who will interview you; the whole process on Pro) · `/invites/[id]` · `/interviewers/[id]` · `/interviews/[id]/room` · `/interviews/[id]/report` · `/progress` · `/explore` · `/companies/[slug]?role=` · `/contribute` · `/models` · `/pricing` · `/loops/[id]` · `/org/recruiter` · `/org/campus` · `/settings`
 
 ## Demo script (about 4 minutes)
 
-1. Settings → turn on **Assessor view (demo)**.
-2. Practice → example *Software Engineer Intern* → `fr-swe-interviewer` detected → pick Lena (or Jordan, the verified twin) → open her profile.
+1. Settings → turn on **Assessor view**.
+2. Explore → search "Northwind" → *Software Engineer Intern, Backend* → the process (the online coding test is marked "Not simulated") → *Practise this round* on Technical interview → Lena is preselected → open her profile.
 3. Join → start → answer the introduction, then give a vague testing answer ("I tested it manually"). The assessor panel marks testing as developing, and the next question follows up on it.
 4. End → the report: strengths first, evidence quotes, *Practise this*.
 5. Show `/models`, `/pricing` and `/org/recruiter`.

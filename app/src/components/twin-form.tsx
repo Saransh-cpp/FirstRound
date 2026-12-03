@@ -28,7 +28,7 @@ export function TwinForm({ companies }: { companies: { slug: string; name: strin
     <Card className="space-y-4">
       <div className="grid gap-4 sm:grid-cols-2">
         <div><Label>Your name</Label><Input value={f.name} onChange={(e) => set("name", e.target.value)} /></div>
-        <div><Label hint="We send a code to verify it's you (demo).">Work email</Label><Input type="email" value={f.email} onChange={(e) => set("email", e.target.value)} /></div>
+        <div><Label hint="We send a code to verify it's you.">Work email</Label><Input type="email" value={f.email} onChange={(e) => set("email", e.target.value)} /></div>
         <div><Label>Role</Label><Input value={f.role} onChange={(e) => set("role", e.target.value)} placeholder="e.g. Engineering Manager" /></div>
         <div><Label>Team</Label><Input value={f.team} onChange={(e) => set("team", e.target.value)} /></div>
         <div>

@@ -17,7 +17,7 @@ function Toggle({ checked, onChange, label, hint }: { checked: boolean; onChange
   );
 }
 
-export function SettingsForm({ profile, backendLabel, offline, livekit }: { profile: Profile; backendLabel: string; offline: boolean; livekit: boolean }) {
+export function SettingsForm({ profile }: { profile: Profile }) {
   const router = useRouter();
   const [p, setP] = useState(profile);
   const [saved, setSaved] = useState(false);
@@ -67,7 +67,7 @@ export function SettingsForm({ profile, backendLabel, offline, livekit }: { prof
         <div className="divide-y divide-line">
           <Toggle label="Show captions" hint="See the interviewer's words as they speak." checked={p.settings.captions} onChange={(v) => setting("captions", v)} />
           <Toggle label="Show elapsed time" hint="For untimed interviews. Timed interviews always show the remaining time." checked={p.settings.showTimer} onChange={(v) => setting("showTimer", v)} />
-          <Toggle label="Assessor view (demo)" hint="Shows how the grader tracks each area during the interview. Useful for demos, distracting for practice." checked={p.settings.assessorLens} onChange={(v) => setting("assessorLens", v)} />
+          <Toggle label="Assessor view" hint="Shows how each area is tracked while you answer. Some people find it distracting." checked={p.settings.assessorLens} onChange={(v) => setting("assessorLens", v)} />
           <label className="flex items-center justify-between gap-6 py-3">
             <span className="text-[15px]">Interviewer speaking speed</span>
             <input type="range" min={0.8} max={1.2} step={0.05} value={p.settings.speakingRate} onChange={(e) => setting("speakingRate", Number(e.target.value))} />
@@ -96,11 +96,6 @@ export function SettingsForm({ profile, backendLabel, offline, livekit }: { prof
         </div>
       </Card>
 
-      <Card className="space-y-2 text-sm text-ink-soft">
-        <SectionTitle>System</SectionTitle>
-        <p>Models: {backendLabel}{offline ? ". Add ANTHROPIC_API_KEY to .env.local, or install and log in to the claude CLI." : ""}</p>
-        <p>Voice: {livekit ? "LiveKit (Deepgram Flux + Cartesia)" : "browser speech (add LiveKit keys for studio-quality voice)"}</p>
-      </Card>
       {saved && <Notice tone="sage">Saved</Notice>}
     </div>
   );

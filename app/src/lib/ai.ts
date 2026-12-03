@@ -10,8 +10,8 @@ import {
   PlanSchema,
   ReportSchema,
 } from "./schemas";
-import type { Company, Interview, Job, ParsedCV, Persona, Profile, Report } from "./types";
-import { COMPANIES } from "./seed";
+import type { Interview, Job, ParsedCV, Persona, Profile, Report } from "./types";
+import { COMPANIES, companyFor, findCompany, processFor, processLine } from "./companies";
 import { fieldCompetencies, FIELDS, stageTemplate } from "./fields";
 import { retrieve } from "./retrieval";
 import { graderSystem, plannerInput, plannerSystem, reportSystem } from "./prompts";
@@ -25,9 +25,7 @@ import {
   mockReport,
 } from "./mock";
 
-export function companyFor(slug?: string, name?: string): Company | undefined {
-  return COMPANIES.find((c) => (slug && c.slug === slug) || (name && c.name.toLowerCase() === name.toLowerCase()));
-}
+export { companyFor };
 
 // ---------- CV ----------
 
@@ -47,16 +45,23 @@ export async function parseCv(input: { text?: string; pdfBase64?: string }): Pro
 
 // ---------- Job (router) ----------
 
-export async function analyzeJob(text: string): Promise<Job> {
-  if (isOffline()) return mockAnalyzeJob(text);
-  const { data } = await structured(
-    "fr-router",
-    JobSchema,
-    "You read job ads and route them to an interview field: swe, data, consulting, finance, product, hardware, research, or behavioural (for non-technical roles).",
-    `<job_ad>\n${text.slice(0, 12000)}\n</job_ad>`,
-  );
-  const company = companyFor(undefined, data.company) ?? COMPANIES.find((c) => text.toLowerCase().includes(c.name.toLowerCase()));
-  return { ...data, companySlug: company?.slug, company: company?.name ?? data.company };
+/** Reads a job ad. The candidate's own company and role, when given, win over what the ad says. */
+export async function analyzeJob(text: string, given: { company?: string; title?: string } = {}): Promise<Job> {
+  const known = [given.company && `Company: ${given.company}`, given.title && `Role: ${given.title}`].filter(Boolean).join("\n");
+  const data = isOffline()
+    ? mockAnalyzeJob(text ? `${text}\n\n${known}` : known)
+    : (
+        await structured(
+          "fr-router",
+          JobSchema,
+          "You read job ads and route them to an interview field: swe, data, consulting, finance, quant (trading and quantitative research), product, hardware, research, or behavioural (for non-technical roles). When the candidate states the company or role, use exactly what they state.",
+          `${known ? `<candidate_says>\n${known}\n</candidate_says>\n` : ""}<job_ad>\n${text.slice(0, 12000) || "(not provided)"}\n</job_ad>`,
+        )
+      ).data;
+  const title = given.title || data.title;
+  const name = given.company || data.company;
+  const company = findCompany(name) ?? (given.company ? undefined : COMPANIES.find((c) => text.toLowerCase().includes(c.name.toLowerCase())));
+  return { ...data, title, companySlug: company?.slug, company: company?.name ?? name };
 }
 
 // ---------- Persona (interviewer twin) ----------
@@ -99,12 +104,13 @@ export async function buildPersona(pasted: string, job: Job): Promise<Omit<Perso
 
 export async function generatePlan(iv: Interview, persona: Persona, profile: Profile) {
   const field = iv.job.field;
-  const stages = stageTemplate(field, iv.length, iv.drillCompetency);
+  const stages = stageTemplate(field, iv.length, iv.drillCompetency, iv.round?.type);
   let competencies = fieldCompetencies(field);
   if (iv.drillCompetency) competencies = competencies.filter((c) => c.id === iv.drillCompetency).map((c) => ({ ...c, mustCover: true, weight: 1 }));
   if (iv.focus.length) competencies = competencies.map((c) => (iv.focus.includes(c.id) ? { ...c, mustCover: true } : c));
-  const retrieved = retrieve(field, iv.job, 12);
+  const retrieved = retrieve(field, iv.job, 12, iv.focus);
   const company = companyFor(iv.job.companySlug);
+  const proc = processFor(iv.job);
   const draft = { stages, competencies, questions: [], cvHooks: [], companyContext: "", opening: "" };
   const withStages: Interview = { ...iv, plan: draft };
 
@@ -114,7 +120,7 @@ export async function generatePlan(iv: Interview, persona: Persona, profile: Pro
       ...draft,
       questions,
       cvHooks: (profile.cv?.projects ?? []).slice(0, 2).map((p) => p.name),
-      companyContext: company ? `${company.name}: ${company.process.map((p) => p.stage).join(" → ")}` : "",
+      companyContext: company ? `${company.name}: ${processLine(proc.rounds)}` : "",
     };
     return { ...plan, opening: mockOpening({ ...iv, plan }, persona, company) };
   }

@@ -1,6 +1,6 @@
 import { newId, updateDB } from "@/lib/db";
 import type { CareerEntry, EducationEntry, FieldId, Persona } from "@/lib/types";
-import { COMPANIES } from "@/lib/seed";
+import { COMPANIES } from "@/lib/companies";
 
 export async function POST(req: Request) {
   const b = (await req.json()) as {
@@ -36,7 +36,7 @@ export async function POST(req: Request) {
     focus: split(b.focus),
     impressedBy: split(b.impressedBy),
     about: b.about.trim(),
-    basedOn: `Created and verified by the interviewer${b.consentVoice ? ", with a consented voice" : ""} (demo)`,
+    basedOn: `Created and verified by the interviewer${b.consentVoice ? ", with a consented voice" : ""}`,
     voiceHint: b.voiceHint,
     verifiedBy: company?.name,
     createdAt: new Date().toISOString(),

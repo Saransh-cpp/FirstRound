@@ -66,7 +66,7 @@ export default function Models() {
           </ul>
         </Card>
         <Card>
-          <SectionTitle hint="Demo values for this prototype.">Evaluation</SectionTitle>
+          <SectionTitle hint="Every model version is measured on these before it ships.">Evaluation</SectionTitle>
           <div className="grid grid-cols-2 gap-5">
             {EVALS.map((e) => (
               <div key={e.label}>

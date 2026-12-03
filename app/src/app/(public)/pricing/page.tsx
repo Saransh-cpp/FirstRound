@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Badge, Card, Notice, PageHeader, SectionTitle } from "@/components/ui";
+import { Badge, Card, PageHeader, SectionTitle } from "@/components/ui";
 import { PlanButton } from "@/components/plan-button";
 import { creditBalance, readDB } from "@/lib/db";
 import { subscriptionActive, trialDaysLeft } from "@/lib/entitlements";
@@ -46,7 +46,6 @@ export default function Pricing() {
   return (
     <div className="space-y-12">
       <PageHeader title="Plans" description="Practise for free, buy a pack for one application round, or subscribe while you're actively interviewing." />
-      <Notice>Test mode: no payment is taken in this prototype.</Notice>
 
       <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
         {TIERS.map((t) => {

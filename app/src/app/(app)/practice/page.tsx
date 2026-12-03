@@ -1,9 +1,13 @@
 import { creditBalance, profileReady, readDB } from "@/lib/db";
 import { canUseLoops, freeSessionsLeft, subscriptionActive } from "@/lib/entitlements";
-import { PracticeWizard } from "@/components/practice-wizard";
+import { PracticeWizard, type WizardStart } from "@/components/practice-wizard";
 import { DrillStarter } from "@/components/drill-starter";
 import { Card, LinkButton } from "@/components/ui";
-import { SAMPLE_JOBS } from "@/lib/samples";
+import { companyFor, findCompany, guideFor, interviewersFor, jobAdFor, jobFromGuide, matchRole } from "@/lib/companies";
+import type { Company, RoleGuide } from "@/lib/types";
+
+/** A spread of guides offered as starting points. */
+const EXAMPLES = ["northwind/backend-intern", "alder/qt-intern", "meridian/ba-graduate", "quanta/junior-ds", "fjord/pm-intern", "lakeview/embedded"];
 
 export default async function Practice(props: PageProps<"/practice">) {
   const sp = await props.searchParams;
@@ -31,14 +35,39 @@ export default async function Practice(props: PageProps<"/practice">) {
     return <DrillStarter competency={drill} fromId={from} />;
   }
   const goal = one("goal") ? db.goals[one("goal")!] : undefined;
-  const sample = SAMPLE_JOBS.find((s) => s.company === one("company"));
+
+  // Start from a company guide: from Explore (?company=&role=&round=), or a goal at a company we have a guide for.
+  const company = one("company");
+  let guide: { company: Company; role: RoleGuide } | undefined =
+    guideFor(company, one("role")) ?? (companyFor(company)?.roles.length === 1 ? { company: companyFor(company)!, role: companyFor(company)!.roles[0] } : undefined);
+  if (!guide && goal && !goal.jobAdText) {
+    const c = findCompany(goal.company);
+    const role = c ? matchRole(c, goal.role, goal.field) : undefined;
+    if (c && role) guide = { company: c, role };
+  }
+  const start: WizardStart = guide
+    ? {
+        text: jobAdFor(guide.company, guide.role),
+        guideKey: `${guide.company.slug}/${guide.role.id}`,
+        job: jobFromGuide(guide.company, guide.role),
+        personas: interviewersFor(Object.values(db.personas), guide.company.slug),
+        roundId: one("round"),
+      }
+    : { text: goal?.jobAdText ?? "", company: goal?.company, role: goal?.role };
+
+  const examples = EXAMPLES.map((key) => {
+    const [slug, roleId] = key.split("/");
+    const g = guideFor(slug, roleId)!;
+    return { key, label: `${g.role.title} · ${g.company.name}`, text: jobAdFor(g.company, g.role), company: g.company.name, role: g.role.title };
+  });
   const goals = Object.values(db.goals)
     .filter((g) => g.status === "active")
     .map((g) => ({ id: g.id, title: g.title }));
   return (
     <PracticeWizard
-      initialText={goal?.jobAdText ?? sample?.text ?? ""}
-      samples={SAMPLE_JOBS}
+      key={`${start.guideKey ?? goal?.id ?? "blank"}:${start.roundId ?? ""}`}
+      start={start}
+      examples={examples}
       canLoop={canUseLoops(db)}
       paid={subscriptionActive(db) || creditBalance(db) > 0}
       freeLeft={freeSessionsLeft(db)}

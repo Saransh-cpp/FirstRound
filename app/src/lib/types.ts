@@ -6,6 +6,7 @@ export const FIELD_IDS = [
   "product",
   "hardware",
   "research",
+  "quant",
   "behavioural",
 ] as const;
 export type FieldId = (typeof FIELD_IDS)[number];
@@ -80,17 +81,67 @@ export interface Profile {
   };
 }
 
+/**
+ * Kinds of rounds in a hiring process. "assessment" covers online tests and
+ * take-home exercises: they're shown in guides so candidates know they're
+ * coming, but Firstround only simulates live interviews.
+ */
+export type RoundType = "assessment" | "screen" | "technical" | "design" | "deep_dive" | "case" | "behavioural" | "final";
+
+export interface Round {
+  id: string;
+  label: string;
+  type: RoundType;
+  minutes?: number;
+  /** Who usually runs it, e.g. "A recruiter". */
+  with?: string;
+  detail: string;
+  /** Field model for this round when it differs from the role's. */
+  field?: FieldId;
+  /** Competencies this round emphasises. */
+  focus?: string[];
+  /** Seeded interviewer who usually runs this round. */
+  interviewer?: string;
+}
+
+/** The interview process for one exact role at a company. */
+export interface RoleGuide {
+  id: string;
+  title: string;
+  team: string;
+  level: Level;
+  field: FieldId;
+  location?: string;
+  summary: string;
+  duties: string[];
+  requirements: string[];
+  rounds: Round[];
+  topics: { name: string; share: number }[];
+  reports: number;
+  updated: string;
+}
+
 export interface Company {
   slug: string;
   name: string;
   location: string;
   industry: string;
   about: string;
-  process: { stage: string; detail: string }[];
-  topics: { name: string; share: number }[];
   values: string[];
-  reports: number;
-  updated: string;
+  roles: RoleGuide[];
+}
+
+/** The round an interview simulates, copied onto the interview when it's created. */
+export interface InterviewRound {
+  id: string;
+  label: string;
+  type: RoundType;
+  detail: string;
+  minutes?: number;
+  with?: string;
+  /** Position in the full process, assessments included. */
+  number: number;
+  total: number;
 }
 
 export type PersonaKind = "role_based" | "verified" | "general" | "senior";
@@ -141,9 +192,13 @@ export interface Job {
   title: string;
   company: string;
   companySlug?: string;
+  /** Matching role guide at the company, if there is one. */
+  roleId?: string;
   location: string;
   level: Level;
   field: FieldId;
+  /** The role's own field when a round runs on another model (e.g. a recruiter call on the behavioural one). */
+  roleField?: FieldId;
   roundType: string;
   summary: string;
   requirements: string[];
@@ -246,6 +301,8 @@ export interface Interview {
   difficulty: Difficulty;
   focus: string[];
   drillCompetency?: string;
+  /** The round of the hiring process this interview simulates. */
+  round?: InterviewRound;
   status: InterviewStatus;
   plan?: InterviewPlan;
   planError?: string;

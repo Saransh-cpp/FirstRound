@@ -4,7 +4,7 @@ import { Avatar, Badge, Card, SectionTitle } from "@/components/ui";
 import { JoinPanel } from "@/components/join-panel";
 import { readDB } from "@/lib/db";
 import { FIELDS, fieldCompetencies, LENGTH_LABEL, stageTemplate } from "@/lib/fields";
-import { companyFor } from "@/lib/ai";
+import { companyFor, isSimulated, processFor } from "@/lib/companies";
 import { questionsForCompany } from "@/lib/retrieval";
 import { backgroundLine, fmtMonth } from "@/lib/view";
 
@@ -15,7 +15,8 @@ export default async function Invite(props: PageProps<"/invites/[id]">) {
   if (!iv) notFound();
   const persona = db.personas[iv.personaId];
   const company = companyFor(iv.job.companySlug);
-  const stages = iv.plan?.stages ?? stageTemplate(iv.job.field, iv.length, iv.drillCompetency);
+  const stages = iv.plan?.stages ?? stageTemplate(iv.job.field, iv.length, iv.drillCompetency, iv.round?.type);
+  const proc = processFor(iv.job);
   const comps = iv.plan?.competencies ?? fieldCompetencies(iv.job.field);
   const recent = company ? questionsForCompany(company.slug).slice(0, 3) : [];
   const loop = iv.loopId ? db.loops[iv.loopId] : undefined;
@@ -24,7 +25,8 @@ export default async function Invite(props: PageProps<"/invites/[id]">) {
     <div className="mx-auto max-w-4xl space-y-10">
       <div>
         <div className="text-sm text-muted">
-          {loop ? `Round ${(iv.roundIndex ?? 0) + 1} of ${loop.interviewIds.length} · ` : ""}Interview invitation
+          {iv.round ? `${iv.round.label} · round ${iv.round.number} of ${iv.round.total}` : loop ? `Round ${(iv.roundIndex ?? 0) + 1} of ${loop.interviewIds.length}` : "Interview invitation"}
+          {loop ? " · part of your full-process practice" : ""}
         </div>
         <h1 className="mt-1 font-serif text-[34px] leading-tight">
           {iv.drillCompetency ? `Practice round: ${comps[0]?.label ?? iv.drillCompetency}` : iv.job.title}
@@ -97,19 +99,26 @@ export default async function Invite(props: PageProps<"/invites/[id]">) {
 
       {company && (
         <section>
-          <SectionTitle hint={`Based on ${company.reports} reports · updated ${fmtMonth(company.updated)}`}>
+          <SectionTitle hint={proc.role ? `Based on ${proc.role.reports} reports · updated ${fmtMonth(proc.role.updated)}` : undefined}>
             Preparing for {company.name}
           </SectionTitle>
           <div className="grid gap-6 md:grid-cols-2">
             <Card>
-              <div className="text-sm text-muted">Their process</div>
+              <div className="text-sm text-muted">{proc.role ? `Their process for ${proc.role.title}` : "The usual process for this field"}</div>
               <ol className="mt-2 space-y-2 text-[15px]">
-                {company.process.map((p) => (
-                  <li key={p.stage}>
-                    {p.stage}
-                    <span className="block text-sm text-muted">{p.detail}</span>
-                  </li>
-                ))}
+                {proc.rounds.map((r, i) => {
+                  const current = iv.round?.id === r.id;
+                  return (
+                    <li key={r.id} className={current ? "rounded-lg bg-accent-soft/60 px-2 py-1 -mx-2" : ""}>
+                      <span className={isSimulated(r) ? "" : "text-ink-soft"}>
+                        {i + 1}. {r.label}
+                      </span>
+                      {current && <span className="ml-2 text-sm text-accent-strong">This practice</span>}
+                      {!isSimulated(r) && <span className="ml-2 text-sm text-muted">Online assessment, not simulated</span>}
+                      <span className="block text-sm text-muted">{r.detail}</span>
+                    </li>
+                  );
+                })}
               </ol>
             </Card>
             <Card>
@@ -122,7 +131,7 @@ export default async function Invite(props: PageProps<"/invites/[id]">) {
                   </li>
                 ))}
               </ul>
-              <Link href={`/companies/${company.slug}`} className="mt-3 inline-block text-sm text-accent hover:underline">Company guide</Link>
+              <Link href={`/companies/${company.slug}${proc.role ? `?role=${proc.role.id}` : ""}`} className="mt-3 inline-block text-sm text-accent hover:underline">Company guide</Link>
             </Card>
           </div>
         </section>

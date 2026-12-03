@@ -1,23 +1,49 @@
-import Link from "next/link";
 import { Badge, Card, PageHeader, SectionTitle } from "@/components/ui";
 import { SponsorCard } from "@/components/sponsor";
-import { COMPANIES } from "@/lib/seed";
+import { GuideSearch, type GuideEntry } from "@/components/guide-search";
+import { allGuides, isSimulated } from "@/lib/companies";
 import { FIELDS } from "@/lib/fields";
 import { MODELS } from "@/lib/models";
 import { FIELD_IDS } from "@/lib/types";
 import { readDB } from "@/lib/db";
 import { showAds } from "@/lib/entitlements";
-import { fmtMonth } from "@/lib/view";
+import { fmtMonth, LEVEL_LABEL } from "@/lib/view";
 
-export default function Explore() {
+export default async function Explore(props: PageProps<"/explore">) {
+  const sp = await props.searchParams;
   const db = readDB();
+  const entries: GuideEntry[] = allGuides()
+    .sort((a, b) => b.role.updated.localeCompare(a.role.updated) || b.role.reports - a.role.reports)
+    .map(({ key, company, role }) => ({
+      key,
+      href: `/companies/${company.slug}?role=${role.id}`,
+      title: role.title,
+      team: role.team,
+      level: LEVEL_LABEL[role.level],
+      company: company.name,
+      industry: company.industry,
+      location: role.location ?? company.location,
+      field: role.field,
+      fieldLabel: FIELDS[role.field].label,
+      rounds: role.rounds.map((r) => ({ label: r.label, simulated: isSimulated(r) })),
+      reports: role.reports,
+      updated: fmtMonth(role.updated),
+    }));
+
   return (
     <div className="space-y-14">
-      <PageHeader title="Explore" description="Fields, companies and their interview processes." />
+      <PageHeader title="Explore" description="Company guides for exact roles, and the fields we interview for." />
+
+      <section>
+        <SectionTitle hint="Each guide covers one role and its full hiring process, built from recent, dated reports shared by candidates.">
+          Company guides
+        </SectionTitle>
+        <GuideSearch entries={entries} initialQuery={typeof sp.q === "string" ? sp.q : ""} />
+      </section>
 
       <section>
         <SectionTitle hint="Each field has its own interviewer model, rubric and question bank.">Fields</SectionTitle>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {FIELD_IDS.map((f) => {
             const m = MODELS.find((x) => x.name === `fr-${f}-interviewer`)!;
             return (
@@ -31,26 +57,6 @@ export default function Explore() {
               </Card>
             );
           })}
-        </div>
-      </section>
-
-      <section>
-        <SectionTitle hint="Built from recent, dated interview reports shared by candidates.">Company guides</SectionTitle>
-        <div className="grid gap-4 md:grid-cols-2">
-          {COMPANIES.map((c) => (
-            <Link key={c.slug} href={`/companies/${c.slug}`}>
-              <Card className="h-full transition-colors hover:border-line-strong">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <div className="font-medium">{c.name}</div>
-                    <div className="text-sm text-ink-soft">{c.industry} · {c.location}</div>
-                  </div>
-                  <span className="text-xs text-muted">Updated {fmtMonth(c.updated)}</span>
-                </div>
-                <div className="mt-3 text-sm text-muted">{c.process.map((p) => p.stage).join(" → ")}</div>
-              </Card>
-            </Link>
-          ))}
         </div>
       </section>
 

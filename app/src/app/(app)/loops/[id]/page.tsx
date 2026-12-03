@@ -21,7 +21,7 @@ export default async function LoopPage(props: PageProps<"/loops/[id]">) {
 
   return (
     <div className="mx-auto max-w-3xl space-y-10">
-      <PageHeader title={loop.title} description={`Full interview loop · ${loop.company}. Take the rounds in order, on one day or across several.`} />
+      <PageHeader title={loop.title} description={`Every interview round for this role at ${loop.company}, in order. Take them on one day or across several. Online assessments aren't simulated.`} />
       <div className="space-y-3">
         {rounds.map((r, i) => {
           const p = db.personas[r.personaId];
@@ -32,8 +32,11 @@ export default async function LoopPage(props: PageProps<"/loops/[id]">) {
                 <span className="flex h-8 w-8 items-center justify-center rounded-full bg-paper-deep text-sm text-muted">{i + 1}</span>
                 <Avatar name={p.displayName} verified={p.kind === "verified"} size={40} />
                 <div className="flex-1">
-                  <div className="font-medium">{r.job.roundType}</div>
-                  <div className="text-sm text-ink-soft">with {p.displayName}</div>
+                  <div className="font-medium">{r.round?.label ?? r.job.roundType}</div>
+                  <div className="text-sm text-ink-soft">
+                    with {p.displayName}
+                    {r.round?.minutes ? ` · ${r.round.minutes} min in the real process` : ""}
+                  </div>
                 </div>
                 {r.report ? <Badge tone={READINESS[r.report.readiness].tone}>{READINESS[r.report.readiness].label}</Badge> : <Badge>{i === doneCount ? "Next" : "Later"}</Badge>}
               </Card>

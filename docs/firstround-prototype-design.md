@@ -699,7 +699,7 @@ Cards for Free, Pack, Pro and Pro+, plus "For recruiters" and "For career centre
 
 ### 7.6 Explore · `/explore`
 
-Browse by **field** (8 fields, each showing its model badge and round types), by **company** (guides), or by **drill** (one-competency quick sessions). Every card has a *Practise this* button that pre-fills the setup wizard.
+A **search bar** (company, role, field or city) and field filters over **company guides, one entry per exact role**, each showing the role, team, city and its rounds (online assessments drawn dashed, "not simulated"). Below, the **fields** (9, including Quant & trading, each with its model badge), and **drills** (one-competency quick sessions). Every card has a *Practise this* button that pre-fills the setup wizard.
 
 ### 7.7 New interview / loop builder · `/interviews/new`
 
@@ -790,7 +790,9 @@ Competency trends per field, readiness per target company, streaks, all past rep
 
 ### 7.13 Company guide · `/companies/[slug]`
 
-Process stages and timeline, common topics (frequency bars), difficulty, paraphrased example questions, verified twins (if any). Every section shows **"based on N reports · updated <date>"**. CTA: *Practise this round*. Public, SEO-friendly, ads in the free tier.
+One guide per **exact role** (`?role=`), with tabs when a company has several. The full hiring process in order, each round with its length, who usually runs it and a *Practise this round* link. **Online assessments and take-home exercises are listed but marked "Not simulated"**: we are not an OA platform, so they can't be selected anywhere. Common topics (frequency bars), what they look for, paraphrased example questions, interviewers and the rounds they run. Every section shows **"based on N reports · updated <date>"**. Public, SEO-friendly, ads in the free tier.
+
+Practice asks **which round to simulate** (job → round → interviewer → format). The job step has fields for the company and the exact role (they win over what the ad says, and with a known company and role the ad is optional), the job description, and an optional "Who will interview you?" that models the interviewer on their professional background and preselects them. The round sets the interviewer, the field model (recruiter calls and hiring-manager rounds use the behavioural one), the stage shape (screen, technical, system design, project deep-dive, case, final) and the focus areas. *The whole process* (Pro) creates every interview round in order, then a committee debrief. Jobs without a guide use the usual process for their field.
 
 ### 7.14 Contribute · `/contribute`
 

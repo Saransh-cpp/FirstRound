@@ -1,4 +1,4 @@
-import type { Competency, FieldId, Length, Stage } from "./types";
+import type { Competency, FieldId, Length, RoundType, Stage } from "./types";
 
 /**
  * Field packs. Each "Firstround field model" is Claude + one of these packs
@@ -208,6 +208,33 @@ export const FIELDS: Record<FieldId, FieldPack> = {
     ],
     roundTypes: ["Research talk", "Methods"],
   },
+  quant: {
+    id: "quant",
+    label: "Quant & trading",
+    blurb: "Probability, mental maths, market-making, decisions under uncertainty.",
+    workspace: "notes",
+    interviewStyle:
+      "Quick and friendly. Ask probability and expected-value questions out loud, let the candidate think aloud, then change one assumption to see how they adapt. Value clear reasoning and sensible estimates over speed. For market-making, ask for a two-sided price and update it as you trade with them.",
+    competencies: [
+      { id: "probability", label: "Probability", description: "Sets up and solves probability and expected-value problems.", weight: 0.3, mustCover: true },
+      { id: "quant", label: "Mental maths", description: "Quick, careful arithmetic and estimates.", weight: 0.2, mustCover: true },
+      { id: "decisions", label: "Decisions under uncertainty", description: "Prices bets, updates on new information, explains trade-offs.", weight: 0.25, mustCover: true },
+      { id: "communication", label: "Clarity", description: "Thinks aloud clearly.", weight: 0.15, mustCover: false },
+      { id: "motivation", label: "Motivation", description: "Why trading, and why this firm.", weight: 0.1, mustCover: false },
+    ],
+    stages: [
+      { id: "intro", label: "Introduction", goal: "Welcome and short introduction.", share: 0.1 },
+      { id: "technical", label: "Probability", goal: "Two probability or expected-value questions, each with a twist.", share: 0.4 },
+      { id: "game", label: "Market-making", goal: "A simple betting or market-making game: ask for a two-sided price and update it.", share: 0.25 },
+      { id: "motivation", label: "Motivation", goal: "Why trading and why this firm.", share: 0.15 },
+      { id: "questions", label: "Your questions", goal: "Invite questions and close.", share: 0.1 },
+    ],
+    followUpExamples: [
+      { answer: "The probability is one half.", followUp: "How does that change if I tell you the first card was red?" },
+      { answer: "I'd quote 40 at 60.", followUp: "Why that width? Someone just bought from you at 60. Where do you quote now?" },
+    ],
+    roundTypes: ["Phone interview", "Final round"],
+  },
   behavioural: {
     id: "behavioural",
     label: "Behavioural",
@@ -238,14 +265,46 @@ export const LENGTH_LABEL: Record<Length, string> = {
   long: "About 30 minutes",
 };
 
-/** Distribute candidate turns across stages for a given length. */
-export function stageTemplate(field: FieldId, length: Length, drill?: string): Stage[] {
+type StageShape = { id: string; label: string; goal: string; share: number }[];
+
+/** Rounds with their own shape. Other rounds use the field's usual stages. */
+const ROUND_STAGES: Partial<Record<RoundType, StageShape>> = {
+  screen: [
+    { id: "intro", label: "Introduction", goal: "Welcome, explain the call, ask for a short introduction.", share: 0.15 },
+    { id: "motivation", label: "Why this role", goal: "Why this company and role, and what they are looking for.", share: 0.3 },
+    { id: "background", label: "Your background", goal: "Walk through the CV; one experience in some depth.", share: 0.35 },
+    { id: "questions", label: "Next steps", goal: "Explain next steps in general terms and take the candidate's questions.", share: 0.2 },
+  ],
+  design: [
+    { id: "intro", label: "Introduction", goal: "Welcome and short introduction.", share: 0.1 },
+    { id: "requirements", label: "Requirements", goal: "Present one design problem; let the candidate clarify scope and requirements.", share: 0.2 },
+    { id: "technical", label: "Design", goal: "The candidate proposes a design; probe components, data and trade-offs.", share: 0.45 },
+    { id: "tradeoffs", label: "Scaling & trade-offs", goal: "What breaks first, how they would monitor it, what changes at ten times the load.", share: 0.15 },
+    { id: "questions", label: "Your questions", goal: "Invite questions and close.", share: 0.1 },
+  ],
+  deep_dive: [
+    { id: "intro", label: "Introduction", goal: "Welcome and short introduction.", share: 0.1 },
+    { id: "background", label: "Your project", goal: "The candidate presents one project; go deep on decisions, results and what they would change.", share: 0.5 },
+    { id: "technical", label: "Technical follow-ups", goal: "Technical questions that grow out of the project.", share: 0.25 },
+    { id: "questions", label: "Your questions", goal: "Invite questions and close.", share: 0.15 },
+  ],
+};
+
+function shapeFor(field: FieldId, round?: RoundType): StageShape {
+  if (round === "behavioural") return FIELDS.behavioural.stages;
+  // Research talks already follow the research stages; design rounds only exist for technical fields.
+  if (round === "deep_dive" && field === "research") return FIELDS.research.stages;
+  if (round === "design" && !["swe", "data", "hardware", "product"].includes(field)) return FIELDS[field].stages;
+  return (round && ROUND_STAGES[round]) || FIELDS[field].stages;
+}
+
+/** Distribute candidate turns across stages for a given length and round. */
+export function stageTemplate(field: FieldId, length: Length, drill?: string, round?: RoundType): Stage[] {
   if (drill) {
     return [{ id: "drill", label: "Practice", turns: 3, goal: `Focused practice on ${drill}.` }];
   }
-  const pack = FIELDS[field];
   const total = LENGTH_TURNS[length];
-  return pack.stages.map((s) => ({
+  return shapeFor(field, round).map((s) => ({
     id: s.id,
     label: s.label,
     goal: s.goal,

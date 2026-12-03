@@ -18,6 +18,7 @@ export default async function RoomPage(props: PageProps<"/interviews/[id]/room">
       candidateName={db.profile.name}
       jobTitle={iv.job.title}
       company={iv.job.company}
+      roundLabel={iv.round?.label}
       modelName={iv.models.interviewer}
       stages={(iv.plan?.stages ?? []).map((s) => ({ id: s.id, label: s.label }))}
       initialStageIndex={iv.stageIndex}

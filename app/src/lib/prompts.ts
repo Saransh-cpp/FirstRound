@@ -1,5 +1,13 @@
 import type { Company, Interview, Persona, Profile, QuestionItem } from "./types";
 import { FIELDS } from "./fields";
+import { processFor, processLine, roundPhrase } from "./companies";
+
+/** What the interview simulates, for both the planner and the interviewer. */
+function roundLine(iv: Interview) {
+  const r = iv.round;
+  if (!r) return "";
+  return `This interview simulates the ${roundPhrase(r.label)} (round ${r.number} of ${r.total} in their process${r.minutes ? `, about ${r.minutes} minutes in reality` : ""}): ${r.detail}${r.with ? ` It is usually run by ${r.with.charAt(0).toLowerCase()}${r.with.slice(1)}.` : ""} Stay within what this round covers.`;
+}
 
 const DIFFICULTY_TEXT = {
   gentle: "Keep questions approachable. Offer a small nudge if the candidate stalls.",
@@ -41,6 +49,7 @@ export function interviewerSystem(iv: Interview, persona: Persona, profile: Prof
 
   return `${personaLine}
 You are interviewing a candidate for: ${iv.job.title} at ${iv.job.company} (${iv.job.location}).
+${roundLine(iv)}
 ${modeText}
 ${DIFFICULTY_TEXT[iv.difficulty]}
 
@@ -119,8 +128,11 @@ Mode: ${iv.mode}. Difficulty: ${iv.difficulty}. Focus areas requested: ${iv.focu
 Stages: ${JSON.stringify(iv.plan?.stages ?? [])}
 Competencies: ${JSON.stringify(iv.plan?.competencies ?? [])}
 </settings>
+<round>
+${roundLine(iv) || "A typical first-round interview for this role."}
+</round>
 <company>
-${company ? `${company.name}: ${company.about} Process: ${company.process.map((p) => p.stage + " – " + p.detail).join("; ")}. Values: ${company.values.join(", ")}` : "Unknown company."}
+${company ? `${company.name}: ${company.about} Process for this role: ${processLine(processFor(iv.job).rounds)}. Values: ${company.values.join(", ")}` : "Unknown company."}
 </company>
 <retrieved_questions>
 ${retrieved.map((q) => `${q.id} [${q.competency}, ${q.difficulty}${q.askedOn ? ", asked " + q.askedOn : ""}] ${q.text}`).join("\n")}

@@ -2,38 +2,46 @@ import { requireInterviewReady } from "@/lib/guard";
 import { readDB, newId, updateDB } from "@/lib/db";
 import { createInterview } from "@/lib/interviews";
 import { canUseLoops } from "@/lib/entitlements";
-import type { Job, Length, Mode } from "@/lib/types";
+import { interviewersFor, isSimulated, pickInterviewer, processFor, roundField, roundRef } from "@/lib/companies";
+import type { Difficulty, Job, Length, Medium, Mode } from "@/lib/types";
 
-/** A full loop: three rounds with different interviewers, then a committee debrief. */
+/** The full process: every interview round of the role (assessments skipped), then a committee debrief. */
 export async function POST(req: Request) {
   const denied = requireInterviewReady();
   if (denied) return denied;
   const db = readDB();
-  if (!canUseLoops(db)) return Response.json({ error: "Full loops are part of Pro." }, { status: 402 });
-  const b = (await req.json()) as { job: Job; jobAdText: string; mode: Mode; length: Length };
-  const personas = Object.values(db.personas);
-  const atCompany = personas.filter((p) => p.companySlug && p.companySlug === b.job.companySlug);
-  const pick = (kinds: string[]) => atCompany.find((p) => kinds.includes(p.kind)) ?? personas.find((p) => kinds.includes(p.kind))!;
-  const rounds = [
-    { label: "Screening", personaId: pick(["general"]).id, field: "behavioural" as const, length: "short" as Length },
-    { label: "Technical", personaId: pick(["role_based", "senior"]).id, field: b.job.field, length: b.length },
-    { label: "Hiring manager", personaId: pick(["verified", "general"]).id, field: "behavioural" as const, length: "short" as Length },
-  ];
+  if (!canUseLoops(db)) return Response.json({ error: "The full process is part of Pro." }, { status: 402 });
+  const b = (await req.json()) as {
+    job: Job;
+    jobAdText: string;
+    mode: Mode;
+    length: Length;
+    medium?: Medium;
+    difficulty?: Difficulty;
+    timed?: boolean;
+    goalId?: string;
+  };
+  const all = processFor(b.job).rounds;
+  const personas = interviewersFor(Object.values(db.personas), b.job.companySlug);
   const loopId = newId("loop");
-  const ids = rounds.map((r, i) =>
-    createInterview({
+  const ids = all.filter(isSimulated).map((round, i) => {
+    const field = roundField(round, b.job.field);
+    return createInterview({
       jobAdText: b.jobAdText,
-      job: { ...b.job, field: r.field, roundType: r.label },
-      personaId: r.personaId,
+      job: { ...b.job, field, roleField: b.job.field, roundType: round.label },
+      round: roundRef(all, round.id),
+      personaId: pickInterviewer(round, personas, field),
       mode: b.mode,
-      medium: "voice",
-      length: r.length,
-      difficulty: "realistic",
-      focus: [],
+      medium: b.medium ?? "voice",
+      length: round.type === "screen" ? "short" : b.length,
+      difficulty: b.difficulty ?? "realistic",
+      timed: !!b.timed,
+      focus: round.focus ?? [],
       loopId,
       roundIndex: i,
-    }).id,
-  );
+      goalId: b.goalId && db.goals[b.goalId] ? b.goalId : undefined,
+    }).id;
+  });
   updateDB((d) => {
     d.loops[loopId] = { id: loopId, createdAt: new Date().toISOString(), title: b.job.title, company: b.job.company, interviewIds: ids };
   });

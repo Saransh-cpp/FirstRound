@@ -53,6 +53,7 @@ const fieldVersions: Record<FieldId, { v: string; status: "live" | "beta"; data:
   product: { v: "1", status: "beta", data: "Interview reports, 2026" },
   hardware: { v: "1", status: "beta", data: "Interview reports, 2026" },
   research: { v: "1", status: "beta", data: "Interview reports, 2026" },
+  quant: { v: "1", status: "beta", data: "Interview reports and practice sessions, 2026" },
 };
 
 function fieldEntries(): ModelEntry[] {

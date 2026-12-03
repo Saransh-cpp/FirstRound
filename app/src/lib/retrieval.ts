@@ -26,7 +26,7 @@ function recencyBoost(askedOn?: string) {
   return Math.pow(0.5, months / 12) + 0.4; // 12-month half-life
 }
 
-export function retrieve(field: FieldId, job: Job, k = 10): QuestionItem[] {
+export function retrieve(field: FieldId, job: Job, k = 10, focus: string[] = []): QuestionItem[] {
   const query = new Set(tokens([job.title, job.summary, ...job.requirements, ...job.keyterms].join(" ")));
   const softSkills = new Set(["ownership", "collaboration", "motivation", "communication", "fit"]);
   const scored = BANK.filter(
@@ -37,6 +37,7 @@ export function retrieve(field: FieldId, job: Job, k = 10): QuestionItem[] {
     const overlap = qt.filter((t) => query.has(t)).length;
     let score = overlap * 1.0 + recencyBoost(q.askedOn);
     if (q.company && job.companySlug && q.company === job.companySlug) score += 2;
+    if (focus.includes(q.competency)) score += 1.5;
     score += q.verified ? 1.5 : -0.5;
     if (q.field === "behavioural" && field !== "behavioural") score -= 0.8;
     return { q, score };

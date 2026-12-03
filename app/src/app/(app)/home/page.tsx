@@ -166,7 +166,7 @@ export default function Home() {
                     <div className="min-w-0">
                       <div className="truncate font-medium">{iv.drillCompetency ? `Practice: ${iv.drillCompetency.replace(/_/g, " ")}` : iv.job.title}</div>
                       <div className="truncate text-sm text-ink-soft">
-                        with {p.displayName} · {iv.job.company}
+                        {iv.round ? `${iv.round.label} · ` : ""}with {p.displayName} · {iv.job.company}
                         {iv.goalId && db.goals[iv.goalId] ? ` · ${db.goals[iv.goalId].title}` : ""}
                       </div>
                     </div>
@@ -200,7 +200,10 @@ export default function Home() {
         <section>
           <SectionTitle>Latest feedback</SectionTitle>
           <Card>
-            <div className="text-sm text-muted">{fmtDate(latest.endedAt ?? latest.createdAt)} · {latest.job.title}</div>
+            <div className="text-sm text-muted">
+              {fmtDate(latest.endedAt ?? latest.createdAt)} · {latest.round ? `${latest.round.label}, ` : ""}
+              {latest.job.title}
+            </div>
             <p className="mt-2 text-[15px] text-ink-soft">{latest.report.summary}</p>
             <Link href={`/interviews/${latest.id}/report`} className="mt-3 inline-block text-sm text-accent hover:underline">Open feedback</Link>
           </Card>
@@ -216,7 +219,7 @@ export default function Home() {
                 <div className="min-w-0">
                   <div className="truncate">{iv.drillCompetency ? `Practice: ${iv.drillCompetency.replace(/_/g, " ")}` : iv.job.title}</div>
                   <div className="text-sm text-muted">
-                    {FIELDS[iv.job.field].label} · {iv.job.company} · {fmtDate(iv.endedAt ?? iv.createdAt)}
+                    {iv.round ? iv.round.label : FIELDS[iv.job.field].label} · {iv.job.company} · {fmtDate(iv.endedAt ?? iv.createdAt)}
                   </div>
                 </div>
                 <Badge tone={READINESS[iv.report!.readiness].tone}>{READINESS[iv.report!.readiness].label}</Badge>

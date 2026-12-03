@@ -2,7 +2,7 @@ import { getInterview, newId, readDB, updateDB, updateInterview } from "./db";
 import { generatePlan, writeReport, committeeDebrief } from "./ai";
 import { modelsForField } from "./models";
 import { LENGTH_MINUTES } from "./fields";
-import type { Difficulty, Interview, Job, Length, Medium, Mode } from "./types";
+import type { Difficulty, Interview, InterviewRound, Job, Length, Medium, Mode } from "./types";
 
 export interface CreateParams {
   jobAdText: string;
@@ -18,6 +18,7 @@ export interface CreateParams {
   loopId?: string;
   roundIndex?: number;
   goalId?: string;
+  round?: InterviewRound;
 }
 
 export function createInterview(p: CreateParams): Interview {
@@ -36,6 +37,7 @@ export function createInterview(p: CreateParams): Interview {
     difficulty: p.difficulty,
     focus: p.focus,
     drillCompetency: p.drillCompetency,
+    round: p.round,
     status: "planning",
     turns: [],
     assessments: [],

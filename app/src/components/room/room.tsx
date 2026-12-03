@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Logo } from "../logo";
-import { Avatar, Badge, Button, cx, Level } from "../ui";
+import { Avatar, Button, cx, Level } from "../ui";
 import { BrowserEngine } from "./browser-engine";
 import { LiveKitEngine } from "./livekit-engine";
 import type { Engine, EngineOptions } from "./engine";
@@ -15,6 +15,8 @@ interface RoomProps {
   candidateName: string;
   jobTitle: string;
   company: string;
+  /** The round of the hiring process being simulated, e.g. "System design". */
+  roundLabel?: string;
   modelName: string;
   stages: { id: string; label: string }[];
   initialStageIndex: number;
@@ -354,6 +356,7 @@ function RoomUI(
         <header className="flex items-center gap-4 px-6 py-4">
           <Logo href="/home" />
           <span className="ml-auto truncate text-sm text-muted">
+            {p.roundLabel ? `${p.roundLabel} · ` : ""}
             {p.jobTitle} · {p.company}
           </span>
         </header>
@@ -619,7 +622,6 @@ function RoomUI(
               <div className="flex-1 overflow-y-auto px-5 py-4">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-muted">Grader: {p.modelName.replace("interviewer", "grader")}</span>
-                  <Badge>Demo</Badge>
                 </div>
                 <ul className="mt-4 space-y-3">
                   {live.coverage.map((c) => (
@@ -648,7 +650,7 @@ function RoomUI(
             {remaining !== null ? `${fmtClock(remaining)} left` : p.settings.showTimer ? fmtClock(elapsed * 1000) : ""}
           </span>
           {(remaining !== null || p.settings.showTimer) && <span className="mx-2 text-[#ece9e4]/40">|</span>}
-          <span>{p.jobTitle}</span>
+          <span>{p.roundLabel ? `${p.roundLabel} · ${p.jobTitle}` : p.jobTitle}</span>
         </div>
 
         <div className="flex items-center gap-3">
@@ -690,7 +692,7 @@ function RoomUI(
             </CallButton>
           )}
           {p.settings.assessorLens && (
-            <CallButton label="Assessor view (demo)" tone="panel" off={p.panel !== "assessor"} onClick={() => togglePanel("assessor")}>
+            <CallButton label="Assessor view" tone="panel" off={p.panel !== "assessor"} onClick={() => togglePanel("assessor")}>
               <I.Insight />
             </CallButton>
           )}

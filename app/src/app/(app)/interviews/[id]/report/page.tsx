@@ -33,7 +33,9 @@ export default async function ReportPage(props: PageProps<"/interviews/[id]/repo
   return (
     <div className="mx-auto max-w-4xl space-y-10">
       <div>
-        <div className="text-sm text-muted">Interview complete · {fmtDate(iv.endedAt ?? iv.createdAt)}</div>
+        <div className="text-sm text-muted">
+          {iv.round ? `${iv.round.label} · ` : ""}Interview complete · {fmtDate(iv.endedAt ?? iv.createdAt)}
+        </div>
         <h1 className="mt-1 font-serif text-[34px] leading-tight">
           {iv.drillCompetency ? `Practice round: ${r.competencies[0]?.label ?? ""}` : iv.job.title}
         </h1>

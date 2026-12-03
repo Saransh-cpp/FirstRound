@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Avatar, Badge, Card, PageHeader, SectionTitle } from "@/components/ui";
 import { TwinForm } from "@/components/twin-form";
 import { readDB } from "@/lib/db";
-import { COMPANIES } from "@/lib/seed";
+import { COMPANIES } from "@/lib/companies";
 
 export default function Recruiter() {
   const db = readDB();

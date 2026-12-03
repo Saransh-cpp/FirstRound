@@ -1,4 +1,4 @@
-import type { Interview, Report } from "./types";
+import type { Interview, Level, Report } from "./types";
 
 export const READINESS: Record<Report["readiness"], { label: string; tone: "sage" | "sand" | "neutral"; text: string }> = {
   building: { label: "Building", tone: "neutral", text: "You're building the basics. Regular short sessions help most." },
@@ -41,3 +41,11 @@ export function backgroundLine(p: { experience: { org: string }[]; education: { 
   const school = p.education[0]?.school;
   return [previous.length ? `Previously ${previous.join(", ")}` : "", school ?? ""].filter(Boolean).join(" · ");
 }
+
+export const LEVEL_LABEL: Record<Level, string> = {
+  intern: "Internship",
+  new_grad: "Graduate",
+  junior: "Junior",
+  mid: "Mid-level",
+  senior: "Senior",
+};

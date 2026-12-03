@@ -1,7 +1,8 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Avatar, Badge, Card, LinkButton } from "@/components/ui";
 import { readDB } from "@/lib/db";
-import { companyFor } from "@/lib/ai";
+import { companyFor, processLine } from "@/lib/companies";
 
 function OrgMark({ name }: { name: string }) {
   return (
@@ -19,6 +20,9 @@ export default async function InterviewerProfile(props: PageProps<"/interviewers
   const company = companyFor(p.companySlug);
   const sessions = Object.values(db.interviews).filter((iv) => iv.personaId === p.id).length;
   const first = p.displayName.split(" ")[0];
+  // Rounds this interviewer usually runs, with the exact role.
+  const runs = (company?.roles ?? []).flatMap((role) => role.rounds.filter((r) => r.interviewer === p.id).map((r) => ({ role, r })));
+  const practise = runs[0] ? `/practice?company=${company!.slug}&role=${runs[0].role.id}&round=${runs[0].r.id}` : "/practice";
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -97,16 +101,38 @@ export default async function InterviewerProfile(props: PageProps<"/interviewers
         </Card>
       )}
 
-      {company && (
+      {company && runs.length > 0 && (
         <Card>
-          <h2 className="font-serif text-xl">The interview process at {company.name}</h2>
-          <ol className="mt-3 space-y-2 text-[15px]">
-            {company.process.map((s, i) => (
-              <li key={s.stage}>
-                <span className="text-muted">{i + 1}.</span> {s.stage} <span className="text-sm text-muted">· {s.detail}</span>
+          <h2 className="font-serif text-xl">Rounds {first} runs at {company.name}</h2>
+          <ul className="mt-3 divide-y divide-line">
+            {runs.map(({ role, r }) => (
+              <li key={role.id + r.id} className="flex flex-wrap items-start justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                <div>
+                  <div className="text-[15px]">
+                    {r.label} <span className="text-muted">· {role.title}</span>
+                  </div>
+                  <div className="text-sm text-muted">{r.detail}</div>
+                </div>
+                <Link href={`/practice?company=${company.slug}&role=${role.id}&round=${r.id}`} className="text-sm text-accent hover:underline">
+                  Practise this round
+                </Link>
               </li>
             ))}
-          </ol>
+          </ul>
+        </Card>
+      )}
+
+      {company && runs.length === 0 && (
+        <Card>
+          <h2 className="font-serif text-xl">Roles at {company.name}</h2>
+          <ul className="mt-3 space-y-2 text-[15px]">
+            {company.roles.map((role) => (
+              <li key={role.id}>
+                <Link href={`/companies/${company.slug}?role=${role.id}`} className="text-accent hover:underline">{role.title}</Link>
+                <span className="block text-sm text-muted">{processLine(role.rounds)}</span>
+              </li>
+            ))}
+          </ul>
         </Card>
       )}
 
@@ -115,7 +141,7 @@ export default async function InterviewerProfile(props: PageProps<"/interviewers
           {p.basedOn}
           {sessions > 0 ? ` · You've practised with ${first} ${sessions} time${sessions === 1 ? "" : "s"}.` : ""}
         </p>
-        <LinkButton href="/practice">Practise with {first}</LinkButton>
+        <LinkButton href={practise}>Practise with {first}</LinkButton>
       </div>
     </div>
   );

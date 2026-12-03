@@ -1,6 +1,6 @@
 import { PageHeader } from "@/components/ui";
 import { GoalForm } from "@/components/goal-form";
-import { COMPANIES } from "@/lib/seed";
+import { COMPANIES } from "@/lib/companies";
 
 export default function NewGoal() {
   return (
