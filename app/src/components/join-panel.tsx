@@ -5,14 +5,32 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button, Notice } from "./ui";
 import { MicCheck } from "./mic-check";
+import { loadNaturalVoice, naturalSupported } from "./room/natural-voice";
 
-export function JoinPanel({ id, initialStatus, medium }: { id: string; initialStatus: string; medium: "voice" | "text" }) {
+export function JoinPanel({
+  id,
+  initialStatus,
+  medium,
+  naturalVoice,
+  language,
+}: {
+  id: string;
+  initialStatus: string;
+  medium: "voice" | "text";
+  naturalVoice: boolean;
+  language: string;
+}) {
   const router = useRouter();
   const [status, setStatus] = useState(initialStatus);
   const [error, setError] = useState("");
   const [paywall, setPaywall] = useState(false);
   const [joining, setJoining] = useState(false);
   const started = useRef(false);
+
+  // Start downloading the interviewer's natural voice while the candidate reads the invitation.
+  useEffect(() => {
+    if (medium === "voice" && naturalVoice && naturalSupported(language)) loadNaturalVoice();
+  }, [medium, naturalVoice, language]);
 
   useEffect(() => {
     if (status !== "planning" || started.current) return;
@@ -46,9 +64,8 @@ export function JoinPanel({ id, initialStatus, medium }: { id: string; initialSt
       {medium === "voice" && <MicCheck />}
       {paywall ? (
         <Notice>
-          You&apos;ve used this week&apos;s free interviews. You can{" "}
-          <Link href="/pricing" className="text-accent hover:underline">start a free Pro week</Link>, buy a pack, or{" "}
-          <Link href="/contribute" className="text-accent hover:underline">share a real interview</Link> to get one more.
+          Your free week has ended. To join, <Link href="/pricing" className="text-accent hover:underline">buy interviews or subscribe to Pro</Link>, or{" "}
+          <Link href="/contribute" className="text-accent hover:underline">share a real interview</Link> to get one more. Nothing was used.
         </Notice>
       ) : (
         <div className="flex flex-wrap items-center gap-4">

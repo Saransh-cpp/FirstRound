@@ -215,11 +215,9 @@ export function mockPlanQuestions(stages: Stage[], competencies: Competency[], r
 
 export function mockOpening(iv: Interview, persona: Persona, company?: Company) {
   const who =
-    persona.kind === "verified"
-      ? `I'm the AI twin of ${persona.displayName}, ${persona.role} at ${company?.name ?? iv.job.company}`
-      : persona.kind === "role_based"
-        ? `I'm ${persona.displayName}, an AI interviewer modelled on ${/^[aeiou]/i.test(persona.role) ? "an" : "a"} ${persona.role.toLowerCase()} at ${company?.name ?? iv.job.company}`
-        : `I'm ${persona.displayName}, your AI interviewer today`;
+    persona.kind === "verified" || persona.kind === "role_based"
+      ? `I'm ${persona.displayName}, ${persona.role.toLowerCase()} at ${company?.name ?? iv.job.company}`
+      : `I'm ${persona.displayName}, and I'll be your interviewer today`;
   if (iv.drillCompetency) {
     return `Hi, ${who}. This is a short practice round, just a few questions. Take your time with each one. Ready when you are, shall we start?`;
   }

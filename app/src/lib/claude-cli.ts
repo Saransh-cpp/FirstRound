@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -8,6 +8,11 @@ import readline from "node:readline";
  * Claude through the local Claude Code CLI (`claude -p`), using whatever login
  * the CLI already has. Used when no ANTHROPIC_API_KEY is set.
  * Each call is one headless, tool-less, session-less CLI run.
+ *
+ * Live interviewer turns use a pre-started process: starting the CLI costs
+ * about a second, so after each turn we start the next turn's process and let
+ * it wait for its prompt (stream-json input waits; plain `-p` stdin doesn't).
+ * Each process still answers exactly one prompt, so no context carries over.
  */
 
 const BIN_CANDIDATES = [process.env.FR_CLAUDE_BIN, "claude", path.join(os.homedir(), ".local/bin/claude")].filter(Boolean) as string[];
@@ -116,14 +121,95 @@ export async function cliJson(o: {
   }
 }
 
-/** One streamed call. Yields text deltas; returns the final result object. */
-export async function* cliStream(o: { model: string; effort: string; system: string; prompt: string }): AsyncGenerator<string, CliResult> {
-  const b = cliBinary();
-  if (!b) throw new Error("Claude CLI not found");
+// ---------- Streamed calls, with pre-started processes ----------
+
+type StreamOpts = { model: string; effort: string; system: string };
+interface Warm {
+  child: ChildProcessWithoutNullStreams;
+  cwd: string;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+/** Idle processes are dropped after this long (a candidate may think for a while). */
+const WARM_TTL_MS = 10 * 60_000;
+/** At most this many idle processes at once (each is a small Node process). */
+const WARM_MAX = 3;
+const warm = new Map<string, Warm>();
+
+const streamArgs = (o: StreamOpts) => [
+  ...baseArgs(o),
+  "--input-format", "stream-json",
+  "--output-format", "stream-json",
+  "--verbose",
+  "--include-partial-messages",
+];
+
+function startProcess(o: StreamOpts) {
   const cwd = neutralDir();
-  const args = [...baseArgs(o), "--output-format", "stream-json", "--verbose", "--include-partial-messages"];
-  const child = spawn(b, args, { cwd, env: env(), stdio: ["pipe", "pipe", "pipe"] });
-  child.stdin.end(o.prompt);
+  const child = spawn(cliBinary()!, streamArgs(o), { cwd, env: env(), stdio: ["pipe", "pipe", "pipe"] });
+  child.on("error", () => {});
+  return { child, cwd };
+}
+
+function discard(w: { child: ChildProcessWithoutNullStreams; cwd: string; timer?: ReturnType<typeof setTimeout> }) {
+  if (w.timer) clearTimeout(w.timer);
+  w.child.kill();
+  fs.rmSync(w.cwd, { recursive: true, force: true });
+}
+
+/** Start a process for the next call with these settings, so it's ready when the prompt arrives. */
+export function cliPrewarm(o: StreamOpts) {
+  if (!cliBinary()) return;
+  const key = JSON.stringify(streamArgs(o));
+  if (warm.has(key)) return;
+  if (warm.size >= WARM_MAX) {
+    const [oldest] = warm.entries();
+    warm.delete(oldest[0]);
+    discard(oldest[1]);
+  }
+  const { child, cwd } = startProcess(o);
+  const w: Warm = {
+    child,
+    cwd,
+    timer: setTimeout(() => {
+      if (warm.get(key) === w) warm.delete(key);
+      discard(w);
+    }, WARM_TTL_MS),
+  };
+  w.timer.unref?.();
+  child.on("exit", () => {
+    if (warm.get(key) === w) {
+      warm.delete(key);
+      discard(w);
+    }
+  });
+  warm.set(key, w);
+}
+
+function takeProcess(o: StreamOpts) {
+  const key = JSON.stringify(streamArgs(o));
+  const w = warm.get(key);
+  warm.delete(key);
+  if (w && w.child.exitCode === null && !w.child.killed) {
+    clearTimeout(w.timer);
+    return { child: w.child, cwd: w.cwd };
+  }
+  if (w) discard(w);
+  return startProcess(o);
+}
+
+process.once("exit", () => {
+  for (const w of warm.values()) w.child.kill();
+});
+
+/** One streamed call. Yields text deltas; returns the final result object. */
+export async function* cliStream(o: StreamOpts & { prompt: string }): AsyncGenerator<string, CliResult> {
+  if (!cliBinary()) throw new Error("Claude CLI not found");
+  const { child, cwd } = takeProcess(o);
+  // One prompt per process: send it and close the input.
+  child.stdin.end(`${JSON.stringify({ type: "user", message: { role: "user", content: o.prompt } })}\n`);
+  // Get the next turn's process ready while this one answers.
+  cliPrewarm(o);
   let stderr = "";
   child.stderr.on("data", (d) => (stderr += d));
   let result: CliResult | null = null;

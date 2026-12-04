@@ -18,7 +18,8 @@ export type Mode = "exam" | "coach";
 export type Medium = "voice" | "text";
 export type Length = "short" | "standard" | "long";
 export type Difficulty = "gentle" | "realistic" | "challenging";
-export type PlanTier = "free" | "pack" | "pro" | "proplus";
+/** "free": no paid plan (the free week, or after it). "pack": bought interviews. "pro": the monthly plan. */
+export type PlanTier = "free" | "pack" | "pro";
 
 export interface ParsedCV {
   name: string;
@@ -78,6 +79,8 @@ export interface Profile {
     showTimer: boolean;
     assessorLens: boolean;
     speakingRate: number;
+    /** The open-source voice that runs on the candidate's device, instead of the browser's own. */
+    naturalVoice: boolean;
   };
 }
 
@@ -324,7 +327,7 @@ export interface Interview {
   rating?: number;
   followupRatings: Record<string, 1 | -1>;
   usage: { inputTokens: number; outputTokens: number; usd: number };
-  creditUsed?: "subscription" | "pack" | "free";
+  creditUsed?: "trial" | "subscription" | "pack" | "free";
 }
 
 export interface Loop {

@@ -1,28 +1,25 @@
 import { requireProfile } from "@/lib/guard";
-import { updateDB } from "@/lib/db";
+import { creditBalance, updateDB } from "@/lib/db";
+import { PRICES } from "@/lib/entitlements";
 
 /**
- * Prototype billing in test mode: no payment is taken.
- * Production: Stripe Checkout (payment mode for packs, subscription mode for Pro/Pro+).
+ * Buy interviews, subscribe to Pro, or cancel Pro.
+ * Production: Stripe Checkout (payment mode for interviews, subscription mode for Pro).
  */
 export async function POST(req: Request) {
   const denied = requireProfile();
   if (denied) return denied;
-  const { action } = (await req.json()) as { action: "trial" | "pack" | "pro" | "proplus" | "free" };
+  const { action } = (await req.json()) as { action: "pack" | "pro" | "cancel" };
+  if (!["pack", "pro", "cancel"].includes(action)) return Response.json({ error: "Unknown plan." }, { status: 400 });
   const profile = updateDB((db) => {
-    const now = new Date();
-    if (action === "trial") {
-      db.profile.plan = "pro";
-      db.profile.trialEndsAt = new Date(now.getTime() + 7 * 86400000).toISOString();
-    } else if (action === "pack") {
+    const now = new Date().toISOString();
+    if (action === "pack") {
       if (db.profile.plan === "free") db.profile.plan = "pack";
-      db.ledger.push({ at: now.toISOString(), delta: 10, reason: "Interview pack (10)" });
-    } else if (action === "pro" || action === "proplus") {
-      db.profile.plan = action;
-      db.profile.trialEndsAt = undefined;
-    } else if (action === "free") {
-      db.profile.plan = "free";
-      db.profile.trialEndsAt = undefined;
+      db.ledger.push({ at: now, delta: PRICES.pack.interviews, reason: `${PRICES.pack.interviews} interviews` });
+    } else if (action === "pro") {
+      db.profile.plan = "pro";
+    } else {
+      db.profile.plan = creditBalance(db) > 0 ? "pack" : "free";
     }
     return db.profile;
   });

@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { getModel } from "./models";
-import { cliBinary, cliJson, cliStream, type CliResult } from "./claude-cli";
+import { cliBinary, cliJson, cliPrewarm, cliStream, type CliResult } from "./claude-cli";
 
 /**
  * Where Claude calls go:
@@ -153,6 +153,13 @@ ${lines.join("\n\n")}
 </transcript>
 ${notes.length ? `<private_notes>\n${notes.join("\n")}\n</private_notes>\n` : ""}
 Write only the interviewer's next spoken reply, with no speaker label.`;
+}
+
+/** CLI mode: start the interviewer's process ahead of the candidate's first answer, saving about a second. */
+export function prewarmTurn(modelName: string, stableSystem: string) {
+  if (backend() !== "cli") return;
+  const { model, effort } = getModel(modelName).serve;
+  cliPrewarm({ model, effort, system: stableSystem });
 }
 
 /**

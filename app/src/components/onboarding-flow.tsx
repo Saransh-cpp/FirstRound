@@ -262,7 +262,7 @@ export function OnboardingFlow({ initialProfile }: { initialProfile: Profile }) 
         <section className="animate-fade-in space-y-6">
           <h1 className="font-serif text-3xl">Before you start</h1>
           <Card className="space-y-3 text-[15px] text-ink-soft">
-            <p>You&apos;ll talk with an AI interviewer. It will always tell you it&apos;s an AI.</p>
+            <p>You&apos;ll talk with an AI interviewer, not a real person. If you ask, it will say so.</p>
             <p>We keep a transcript of each interview so you can review it. Audio is not stored.</p>
             <p>Interviews are untimed unless you choose a timed one. In untimed interviews you can pause, ask for a question again, or type instead of speaking.</p>
           </Card>

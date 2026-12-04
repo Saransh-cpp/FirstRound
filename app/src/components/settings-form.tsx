@@ -68,6 +68,12 @@ export function SettingsForm({ profile }: { profile: Profile }) {
           <Toggle label="Show captions" hint="See the interviewer's words as they speak." checked={p.settings.captions} onChange={(v) => setting("captions", v)} />
           <Toggle label="Show elapsed time" hint="For untimed interviews. Timed interviews always show the remaining time." checked={p.settings.showTimer} onChange={(v) => setting("showTimer", v)} />
           <Toggle label="Assessor view" hint="Shows how each area is tracked while you answer. Some people find it distracting." checked={p.settings.assessorLens} onChange={(v) => setting("assessorLens", v)} />
+          <Toggle
+            label="Natural interviewer voice"
+            hint="An open-source voice that runs on your device, so nothing is sent anywhere. It downloads once, then your browser keeps it. English only for now; otherwise your browser's own voice is used."
+            checked={p.settings.naturalVoice}
+            onChange={(v) => setting("naturalVoice", v)}
+          />
           <label className="flex items-center justify-between gap-6 py-3">
             <span className="text-[15px]">Interviewer speaking speed</span>
             <input type="range" min={0.8} max={1.2} step={0.05} value={p.settings.speakingRate} onChange={(e) => setting("speakingRate", Number(e.target.value))} />

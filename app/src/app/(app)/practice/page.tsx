@@ -1,5 +1,6 @@
-import { creditBalance, profileReady, readDB } from "@/lib/db";
-import { canUseLoops, freeSessionsLeft, subscriptionActive } from "@/lib/entitlements";
+import { profileReady, readDB } from "@/lib/db";
+import { canUseLoops, needsPlan } from "@/lib/entitlements";
+import { ChoosePlan } from "@/components/choose-plan";
 import { PracticeWizard, type WizardStart } from "@/components/practice-wizard";
 import { DrillStarter } from "@/components/drill-starter";
 import { Card, LinkButton } from "@/components/ui";
@@ -28,6 +29,9 @@ export default async function Practice(props: PageProps<"/practice">) {
       </Card>
     );
   }
+
+  // After the free week: buy interviews or subscribe before setting up a new one.
+  if (needsPlan(db)) return <ChoosePlan className="mx-auto max-w-3xl" />;
 
   const drill = one("drill");
   const from = one("from");
@@ -69,8 +73,6 @@ export default async function Practice(props: PageProps<"/practice">) {
       start={start}
       examples={examples}
       canLoop={canUseLoops(db)}
-      paid={subscriptionActive(db) || creditBalance(db) > 0}
-      freeLeft={freeSessionsLeft(db)}
       goals={goals}
       initialGoalId={goal?.id}
       initialFocus={one("focus") ? [one("focus")!] : []}

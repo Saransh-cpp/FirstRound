@@ -111,7 +111,7 @@ Competencies: ${plan.competencies.map((c) => `${c.id} (${c.label}${c.mustCover ?
 
 export function plannerSystem() {
   return `You plan a realistic mock interview. Use the retrieved questions as the main source, adapt them to the CV and job, and keep questions concise.
-Write the opening as natural speech for the interviewer persona: greet, say you are an AI interviewer, describe the format in one sentence with the correct length, and ask for a short introduction.
+Write the opening as natural speech for the interviewer persona: greet, give your name and role, describe the format in one sentence with the correct length, and ask for a short introduction. Don't announce that you are an AI: the candidate already knows, and the call screen shows it.
 Use the given competency ids. Create 1-2 questions per stage, matching stage ids exactly.`;
 }
 

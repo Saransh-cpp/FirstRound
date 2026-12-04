@@ -38,8 +38,6 @@ export function PracticeWizard({
   start,
   examples,
   canLoop,
-  paid,
-  freeLeft,
   goals,
   initialGoalId,
   initialFocus,
@@ -50,8 +48,6 @@ export function PracticeWizard({
   initialGoalId?: string;
   initialFocus: string[];
   canLoop: boolean;
-  paid: boolean;
-  freeLeft: number;
 }) {
   const router = useRouter();
   // A round picked before the wizard opened (e.g. "Practise this round" on a company guide).
@@ -76,7 +72,7 @@ export function PracticeWizard({
   const [profileText, setProfileText] = useState("");
   const [showTwin, setShowTwin] = useState(false);
   const [mode, setMode] = useState<Mode>("coach");
-  const [length, setLength] = useState<Length>(paid ? lengthForRound(initial?.round) : "short");
+  const [length, setLength] = useState<Length>(lengthForRound(initial?.round));
   const [difficulty, setDifficulty] = useState<Difficulty>("realistic");
   const [medium, setMedium] = useState<Medium>("voice");
   const [focus, setFocus] = useState<string[]>(initialFocus.length ? initialFocus : (initial?.round.focus ?? []));
@@ -123,7 +119,7 @@ export function PracticeWizard({
     setRoundId(r.id);
     setPersonaId(custom?.persona.id ?? pickInterviewer(r, personas, roundField(r, job.field)));
     setFocus(r.focus ?? []);
-    if (paid) setLength(lengthForRound(r));
+    setLength(lengthForRound(r));
   }
 
   async function buildTwin() {
@@ -481,7 +477,7 @@ export function PracticeWizard({
               <Label hint={round?.minutes ? `The real round is about ${round.minutes} min.` : undefined}>Length</Label>
               <Select value={length} onChange={(e) => setLength(e.target.value as Length)}>
                 {(["short", "standard", "long"] as Length[]).map((l) => (
-                  <option key={l} value={l} disabled={!paid && l !== "short"}>
+                  <option key={l} value={l}>
                     {timed ? `${LENGTH_MINUTES[l]} minutes` : LENGTH_LABEL[l]}
                   </option>
                 ))}
@@ -533,12 +529,6 @@ export function PracticeWizard({
             </div>
           )}
 
-          {!paid && (
-            <Notice>
-              On the free plan, interviews are short ({freeLeft} left this week).{" "}
-              <Link href="/pricing" className="text-accent hover:underline">See plans</Link>
-            </Notice>
-          )}
           {error && <Notice tone="sand">{error}</Notice>}
           <div className="flex justify-between">
             <Button variant="ghost" onClick={() => setStep(loop ? 1 : 2)}>Back</Button>

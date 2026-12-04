@@ -3,7 +3,8 @@ import { Avatar, Badge, Card, Level, LinkButton, SectionTitle } from "@/componen
 import { HomeCustomize } from "@/components/home-customize";
 import { SponsorCard } from "@/components/sponsor";
 import { profileReady, readDB } from "@/lib/db";
-import { showAds, subscriptionActive, trialDaysLeft } from "@/lib/entitlements";
+import { needsPlan, planStatus, showAds } from "@/lib/entitlements";
+import { ChoosePlan } from "@/components/choose-plan";
 import { goalProgress, practiceNextStats, practiceOptions } from "@/lib/goals";
 import { daysUntil, fmtDate, greeting, READINESS, sessionsThisWeek } from "@/lib/view";
 import { FIELDS } from "@/lib/fields";
@@ -17,7 +18,6 @@ export default function Home() {
   const week = sessionsThisWeek(all);
   const latest = done[0];
   const until = daysUntil(db.profile.realInterviewDate);
-  const trial = trialDaysLeft(db);
   const loops = Object.values(db.loops).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const goals = Object.values(db.goals).filter((g) => g.status === "active").sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const ready = profileReady(db);
@@ -43,6 +43,8 @@ export default function Home() {
           <LinkButton href={ready ? "/practice" : "/onboarding"}>Start a practice interview</LinkButton>
         </div>
       </div>
+
+      {needsPlan(db) && <ChoosePlan />}
 
       {!ready && (
         <Card className="flex flex-wrap items-center justify-between gap-4 border-accent-soft">
@@ -115,7 +117,7 @@ export default function Home() {
                 {week.sessions > home.weeklyTarget ? ` (+${week.sessions - home.weeklyTarget})` : ""}
               </div>
               <div className="mt-3 text-sm text-muted">
-                {subscriptionActive(db) ? (trial !== null ? `Pro trial · ${trial} days left` : "Pro") : "Free plan"} ·{" "}
+                {planStatus(db)} ·{" "}
                 <Link href="/pricing" className="text-accent hover:underline">Plans</Link>
               </div>
             </Card>

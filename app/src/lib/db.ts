@@ -10,7 +10,11 @@ import { SEED_PERSONAS } from "./seed";
  */
 const DIR = process.env.FR_DATA_DIR || path.join(process.cwd(), ".data");
 const FILE = path.join(DIR, "db.json");
-const VERSION = 1;
+const VERSION = 2;
+
+/** Every new profile starts with a free week with everything included. */
+export const TRIAL_DAYS = 7;
+export const trialEndFrom = (now = Date.now()) => new Date(now + TRIAL_DAYS * 86400000).toISOString();
 
 function defaultProfile(): Profile {
   return {
@@ -28,7 +32,7 @@ function defaultProfile(): Profile {
       cards: { goals: true, week: true, next: true, recent: true, past: true },
     },
     improveOptIn: false,
-    settings: { captions: true, showTimer: false, assessorLens: false, speakingRate: 1 },
+    settings: { captions: true, showTimer: false, assessorLens: false, speakingRate: 1, naturalVoice: true },
   };
 }
 
@@ -43,7 +47,7 @@ function fresh(): DB {
     loops: {},
     goals: {},
     experiences: [],
-    ledger: [{ at: new Date().toISOString(), delta: 1, reason: "Welcome credit" }],
+    ledger: [],
   };
 }
 
@@ -71,6 +75,15 @@ export function readDB(): DB {
     home: { ...d.home, ...db.profile.home, cards: { ...d.home.cards, ...db.profile.home?.cards } },
   };
   db.goals ??= {};
+  // Version 2 plans: a free week for every profile, then interviews or Pro. The old Pro trial and Pro+ fold into these.
+  if ((db.version ?? 1) < VERSION) {
+    const plan = db.profile.plan as string;
+    if (plan === "proplus") db.profile.plan = "pro";
+    else if (plan === "pro" && db.profile.trialEndsAt) db.profile.plan = "free";
+    if (db.profile.onboarded) db.profile.trialEndsAt = trialEndFrom();
+    db.version = VERSION;
+    writeDB(db);
+  }
   return db;
 }
 

@@ -1,6 +1,6 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { getInterview, newId, readDB, updateInterview } from "./db";
-import { isOffline, streamTurn, type Usage } from "./claude";
+import { isOffline, prewarmTurn, streamTurn, type Usage } from "./claude";
 import { interviewerSystem } from "./prompts";
 import { assessAnswer, companyFor } from "./ai";
 import { mockInterviewerReply } from "./mock";
@@ -233,6 +233,9 @@ export async function replyStream(
         iv.coachNote = coachNote(iv);
       });
     }
+    // While the candidate listens and answers, get the interviewer's first reply ready to start.
+    const db = readDB();
+    prewarmTurn(before.models.interviewer, interviewerSystem(before, db.personas[before.personaId], db.profile, companyFor(before.job.companySlug)));
     return { stream: (async function* () { yield text; })(), grading: null };
   }
 

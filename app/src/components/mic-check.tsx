@@ -5,13 +5,16 @@ import { Button } from "./ui";
 
 /** A short, reassuring microphone check. */
 export function MicCheck() {
-  const [state, setState] = useState<"idle" | "listening" | "ok" | "denied">("idle");
+  const [state, setState] = useState<"idle" | "listening" | "ok" | "denied" | "insecure">("idle");
   const [level, setLevel] = useState(0);
   const stop = useRef<() => void>(() => {});
 
   useEffect(() => () => stop.current(), []);
 
   async function start() {
+    if (!window.isSecureContext || !navigator.mediaDevices) return setState("insecure");
+    // "Test again" while a test is still running: close the old one first.
+    stop.current();
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const ctx = new AudioContext();
@@ -33,16 +36,19 @@ export function MicCheck() {
         raf = requestAnimationFrame(tick);
       };
       tick();
-      stop.current = () => {
-        cancelAnimationFrame(raf);
-        stream.getTracks().forEach((t) => t.stop());
-        ctx.close();
-      };
-      setTimeout(() => {
+      // Runs after 8 seconds, on "Test again" and when the page closes: only the first call does anything.
+      const end = setTimeout(() => {
         stop.current();
         setLevel(0);
         setState((s) => (s === "listening" ? "idle" : s));
       }, 8000);
+      stop.current = () => {
+        stop.current = () => {};
+        clearTimeout(end);
+        cancelAnimationFrame(raf);
+        stream.getTracks().forEach((t) => t.stop());
+        if (ctx.state !== "closed") void ctx.close().catch(() => {});
+      };
     } catch {
       setState("denied");
     }
@@ -67,6 +73,7 @@ export function MicCheck() {
         {state === "listening" && "Listening… say something."}
         {state === "ok" && "Your microphone works."}
         {state === "denied" && "We can't access the microphone. You can allow it in your browser, or type your answers instead."}
+        {state === "insecure" && "Your browser only allows the microphone on a secure (https) connection. You can type your answers instead."}
       </span>
     </div>
   );

@@ -1,4 +1,4 @@
-import { readDB, updateDB } from "@/lib/db";
+import { readDB, trialEndFrom, updateDB } from "@/lib/db";
 import type { Profile } from "@/lib/types";
 
 export async function GET() {
@@ -13,6 +13,8 @@ export async function PATCH(req: Request) {
   const body = (await req.json()) as Partial<Profile>;
   const profile = updateDB((db) => {
     for (const k of EDITABLE) if (k in body) (db.profile as unknown as Record<string, unknown>)[k] = body[k];
+    // The free week starts when the profile is created.
+    if (db.profile.onboarded && !db.profile.trialEndsAt) db.profile.trialEndsAt = trialEndFrom();
     if (body.settings) db.profile.settings = { ...db.profile.settings, ...body.settings };
     if (body.home) {
       const h = body.home;

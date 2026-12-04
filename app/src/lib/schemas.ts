@@ -43,7 +43,7 @@ export const PersonaSchema = z.object({
 });
 
 export const PlanSchema = z.object({
-  opening: z.string().describe("First spoken line: greeting, says you are an AI interviewer, one sentence on the format, then asks for a short introduction"),
+  opening: z.string().describe("First spoken line: greeting with name and role, one sentence on the format, then asks for a short introduction. Does not announce being an AI."),
   competencies: z.array(
     z.object({
       id: z.string(),

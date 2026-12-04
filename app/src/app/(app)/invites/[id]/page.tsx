@@ -94,7 +94,7 @@ export default async function Invite(props: PageProps<"/invites/[id]">) {
         >
           Before you start
         </SectionTitle>
-        <JoinPanel id={iv.id} initialStatus={iv.status} medium={iv.medium} />
+        <JoinPanel id={iv.id} initialStatus={iv.status} medium={iv.medium} naturalVoice={db.profile.settings.naturalVoice} language={db.profile.language} />
       </Card>
 
       {company && (

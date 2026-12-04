@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type MutableRefObject, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Logo } from "../logo";
 import { Avatar, Button, cx, Level } from "../ui";
-import { BrowserEngine } from "./browser-engine";
+import { BrowserEngine, primeAudio } from "./browser-engine";
 import { LiveKitEngine } from "./livekit-engine";
+import { loadNaturalVoice, naturalState, naturalSupported, serverNaturalState, subscribeNatural } from "./natural-voice";
 import type { Engine, EngineOptions } from "./engine";
 import * as I from "./icons";
 
@@ -23,7 +24,7 @@ interface RoomProps {
   initialTurns: { id: string; speaker: "interviewer" | "candidate"; text: string }[];
   medium: "voice" | "text";
   mode: "exam" | "coach";
-  settings: { captions: boolean; showTimer: boolean; assessorLens: boolean; speakingRate: number };
+  settings: { captions: boolean; showTimer: boolean; assessorLens: boolean; speakingRate: number; naturalVoice: boolean };
   language: string;
   workspace: "code" | "notes" | "exhibit" | "none";
   livekitConfigured: boolean;
@@ -93,6 +94,8 @@ export function Room(props: RoomProps) {
     id: props.id,
     language: props.language,
     voiceHint: props.persona.voiceHint,
+    voiceKey: props.persona.displayName,
+    naturalVoice: props.settings.naturalVoice,
     rate: props.settings.speakingRate,
     resuming: props.initialTurns.length > 0,
     timed: props.timed,
@@ -253,6 +256,14 @@ function RoomUI(
   const first = p.persona.displayName.split(" ")[0];
   const you = p.candidateName || "You";
   const text = p.medium === "text";
+  // The natural voice downloads once per browser; the invitation page usually starts it.
+  const nv = useSyncExternalStore(subscribeNatural, naturalState, serverNaturalState);
+  const wantNatural = !text && p.settings.naturalVoice && engine.kind === "browser";
+  const [basicVoice, setBasicVoice] = useState(false);
+  useEffect(() => {
+    if (wantNatural && naturalSupported(p.language)) loadNaturalVoice();
+  }, [wantNatural, p.language]);
+  const voiceLoading = wantNatural && nv.status === "loading" && !basicVoice;
 
   const finish = useCallback(async () => {
     if (endedOnce.current) return;
@@ -283,7 +294,11 @@ function RoomUI(
       setCam(s);
       setCamError("");
     } catch {
-      setCamError("We can't access your camera. You can continue with it off.");
+      setCamError(
+        window.isSecureContext
+          ? "We can't access your camera. You can allow it in your browser's settings for this site, or continue with it off."
+          : "Your browser only allows the camera on a secure (https) connection. You can continue with it off.",
+      );
     }
   }
 
@@ -319,11 +334,14 @@ function RoomUI(
     return () => clearInterval(t);
   }, [p.timed, engine.phase]);
 
+  // Keep the latest message in view, including an answer just sent or queued.
   useEffect(() => {
     transcriptEnd.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [live.turns.length, engine.interviewerText, p.panel]);
+  }, [live.turns.length, engine.interviewerText, engine.liveText, engine.queuedText, engine.phase, p.panel]);
 
-  async function begin() {
+  async function begin(natural = !basicVoice) {
+    // Must run inside the click, before any await, or Safari stays silent.
+    primeAudio();
     setStarting(true);
     const res = await fetch(`/api/interviews/${p.id}/start`, { method: "POST" });
     setStarting(false);
@@ -335,13 +353,15 @@ function RoomUI(
     const d = await res.json();
     setDeadline(d.deadlineAt ?? null);
     setConfirmStart(false);
-    engine.start();
+    engine.start({ natural });
     if (micOff) engine.pause();
   }
 
+  // You can always type. Sending while the interviewer speaks interrupts them; while a reply is being prepared, wait.
+  const canSend = engine.phase !== "thinking";
   const submitDraft = () => {
     const t = draft.trim();
-    if (!t) return;
+    if (!t || !canSend) return;
     setDraft("");
     engine.sendText(t);
   };
@@ -351,6 +371,8 @@ function RoomUI(
   // ----- Pre-join screen -----
   if (engine.phase === "intro") {
     const expired = remaining === 0;
+    // Back after a reload or a dropped connection: the interview has already started.
+    const rejoining = !!deadline || p.initialTurns.length > 0;
     return (
       <div className="flex min-h-screen flex-col bg-paper">
         <header className="flex items-center gap-4 px-6 py-4">
@@ -399,6 +421,13 @@ function RoomUI(
                   <div className="text-xs text-muted">{p.persona.kind === "verified" ? "AI twin" : "AI interviewer"} · camera off</div>
                 </div>
               </div>
+              {voiceLoading && (
+                <p className="mt-3 text-sm text-muted">
+                  {nv.progress < 1
+                    ? `Getting ${first}'s voice ready. This happens once; your browser keeps it for next time.`
+                    : `Getting ${first}'s voice ready…`}
+                </p>
+              )}
 
               {expired ? (
                 <>
@@ -407,7 +436,12 @@ function RoomUI(
                 </>
               ) : (
                 <>
-                  {p.timed ? (
+                  {p.timed && rejoining ? (
+                    <div className="mt-6 rounded-2xl border border-line bg-card p-5">
+                      <div className="font-medium">Timed interview · {Math.ceil((remaining ?? 0) / 60000)} minutes left</div>
+                      <p className="mt-2 text-[15px] text-ink-soft">The clock is running. Rejoin to carry on where you left off.</p>
+                    </div>
+                  ) : p.timed ? (
                     <div className="mt-6 rounded-2xl border border-line bg-card p-5">
                       <div className="font-medium">Timed interview · {p.durationMin} minutes</div>
                       <ul className="mt-2 space-y-1.5 text-[15px] text-ink-soft">
@@ -423,15 +457,36 @@ function RoomUI(
                   )}
                   {paywall && (
                     <div className="mt-4 rounded-xl bg-paper-deep px-4 py-3 text-sm text-ink-soft">
-                      You have no interviews left on your plan. <a href="/pricing" className="text-accent hover:underline">See plans</a> or{" "}
+                      Your free week has ended. To keep practising, <a href="/pricing" className="text-accent hover:underline">buy interviews or subscribe</a>, or{" "}
                       <a href="/contribute" className="text-accent hover:underline">share a real interview</a> to get one more. Nothing was used.
                     </div>
                   )}
                   {engine.notice && <div className="mt-4 rounded-xl bg-sand-soft px-4 py-3 text-sm text-sand">{engine.notice}</div>}
                   <div className="mt-6 flex flex-wrap gap-3">
-                    <Button onClick={() => (p.timed ? setConfirmStart(true) : void begin())} disabled={starting}>
-                      {starting ? "Joining…" : p.timed ? "Join and start the clock" : "Join now"}
+                    <Button onClick={() => (p.timed && !rejoining ? setConfirmStart(true) : void begin())} disabled={starting || voiceLoading}>
+                      {starting
+                        ? "Joining…"
+                        : voiceLoading
+                          ? `Preparing ${first}'s voice · ${Math.round(nv.progress * 100)}%`
+                          : rejoining
+                            ? "Rejoin"
+                            : p.timed
+                              ? "Join and start the clock"
+                              : "Join now"}
                     </Button>
+                    {voiceLoading && (
+                      <button
+                        type="button"
+                        className="px-1 text-sm text-ink-soft hover:text-ink"
+                        onClick={() => {
+                          setBasicVoice(true);
+                          if (p.timed && !rejoining) setConfirmStart(true);
+                          else void begin(false);
+                        }}
+                      >
+                        Join now with your browser&apos;s voice
+                      </button>
+                    )}
                     <a href={`/invites/${p.id}`} className="inline-flex items-center px-3 text-[15px] text-ink-soft hover:text-ink">Back</a>
                   </div>
                 </>
@@ -472,6 +527,19 @@ function RoomUI(
     ended: "",
   }[engine.phase];
   const showYou = !!engine.liveText && (listening || engine.phase === "paused" || engine.phase === "thinking");
+  // Shown in the panel until the server has saved them: the answer being replied to, then the reply as it arrives.
+  const replying = engine.phase === "thinking" || engine.phase === "speaking";
+  const [lastTurn, beforeLast] = [live.turns[live.turns.length - 1], live.turns[live.turns.length - 2]];
+  const sameText = (a: string, b: string) => a.trim() === b.trim();
+  const answerSaved =
+    (lastTurn?.speaker === "candidate" && sameText(lastTurn.text, engine.liveText)) ||
+    (lastTurn?.speaker === "interviewer" && beforeLast?.speaker === "candidate" && sameText(beforeLast.text, engine.liveText));
+  const pendingAnswer = replying && engine.liveText.trim() && !answerSaved ? engine.liveText : "";
+  const replySaved = live.turns.some((t) => t.speaker === "interviewer" && sameText(t.text, engine.interviewerText));
+  // A reply already saved but not yet heard stays out of the transcript until the interviewer starts saying it.
+  const unheard = engine.phase === "thinking" && lastTurn?.speaker === "interviewer" && !sameText(lastTurn.text, engine.interviewerText);
+  const turns = unheard ? live.turns.slice(0, -1) : live.turns;
+  const pendingReply = replying && engine.interviewerText.trim() && !replySaved ? engine.interviewerText : "";
 
   return (
     <div className="fixed inset-0 flex flex-col bg-[#1c1b19] text-[#ece9e4]">
@@ -551,21 +619,26 @@ function RoomUI(
             {p.panel === "chat" && (
               <>
                 <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
-                  {live.turns.map((t) => (
+                  {turns.map((t) => (
                     <div key={t.id} className={cx("flex", t.speaker === "candidate" && "justify-end")}>
                       <div className={cx("max-w-[88%] rounded-2xl px-3.5 py-2.5 text-[14px] leading-relaxed", t.speaker === "interviewer" ? "border border-line bg-card" : "bg-accent-soft")}>
                         {t.text}
                       </div>
                     </div>
                   ))}
-                  {engine.phase === "thinking" && engine.liveText && !live.turns.some((t) => t.text === engine.liveText) && (
+                  {pendingAnswer && (
                     <div className="flex justify-end">
-                      <div className="max-w-[88%] rounded-2xl bg-accent-soft px-3.5 py-2.5 text-[14px]">{engine.liveText}</div>
+                      <div className="max-w-[88%] rounded-2xl bg-accent-soft px-3.5 py-2.5 text-[14px]">{pendingAnswer}</div>
                     </div>
                   )}
-                  {engine.phase === "thinking" && (
+                  {(engine.phase === "thinking" || pendingReply) && (
                     <div className="max-w-[88%] rounded-2xl border border-line bg-card px-3.5 py-2.5 text-[14px] text-ink-soft">
-                      {engine.interviewerText && !live.turns.some((t) => t.text === engine.interviewerText.trim()) ? engine.interviewerText : <span className="animate-soft-pulse">…</span>}
+                      {pendingReply || <span className="animate-soft-pulse">…</span>}
+                    </div>
+                  )}
+                  {engine.queuedText && (
+                    <div className="flex justify-end">
+                      <div className="max-w-[88%] rounded-2xl bg-accent-soft px-3.5 py-2.5 text-[14px]">{engine.queuedText}</div>
                     </div>
                   )}
                   <div ref={transcriptEnd} />
@@ -583,10 +656,12 @@ function RoomUI(
                     }}
                     placeholder="Type your answer. Enter to send."
                     className="w-full resize-none rounded-xl border border-line-strong bg-card px-3 py-2 text-[14px] outline-none focus:border-accent"
-                    disabled={engine.phase === "thinking" || engine.phase === "speaking"}
                   />
-                  <div className="mt-2 flex justify-end">
-                    <Button className="px-4 py-1.5 text-sm" onClick={submitDraft} disabled={!draft.trim() || engine.phase === "thinking" || engine.phase === "speaking"}>
+                  <div className="mt-2 flex items-center justify-between gap-3">
+                    <span className="text-xs text-muted">
+                      {engine.phase === "speaking" ? `Sending now interrupts ${first}.` : engine.phase === "thinking" ? `${first} is preparing a reply…` : ""}
+                    </span>
+                    <Button className="px-4 py-1.5 text-sm" onClick={submitDraft} disabled={!draft.trim() || !canSend}>
                       Send
                     </Button>
                   </div>

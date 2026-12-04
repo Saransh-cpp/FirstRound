@@ -8,11 +8,14 @@ export interface Engine {
   phase: Phase;
   interviewerText: string;
   liveText: string;
+  /** An answer typed while the interviewer had the floor; sent as soon as they finish. */
+  queuedText: string;
   levelRef: MutableRefObject<number>;
   canListen: boolean;
   autoTurns: boolean;
   notice?: string;
-  start(): void;
+  /** natural: false starts with the browser's own voice even if the natural one is ready. */
+  start(options?: { natural?: boolean }): void;
   pause(): void;
   resume(): void;
   submitNow(): void;
@@ -27,6 +30,9 @@ export interface EngineOptions {
   id: string;
   language: string;
   voiceHint: "female" | "male";
+  /** Picks a stable natural voice per interviewer. */
+  voiceKey: string;
+  naturalVoice: boolean;
   rate: number;
   resuming: boolean;
   timed: boolean;

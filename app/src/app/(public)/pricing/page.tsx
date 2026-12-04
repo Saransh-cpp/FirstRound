@@ -1,57 +1,50 @@
 import Link from "next/link";
-import { Badge, Card, PageHeader, SectionTitle } from "@/components/ui";
+import { Badge, Card, LinkButton, PageHeader, SectionTitle } from "@/components/ui";
 import { PlanButton } from "@/components/plan-button";
 import { creditBalance, readDB } from "@/lib/db";
-import { subscriptionActive, trialDaysLeft } from "@/lib/entitlements";
+import { PRICES, subscriptionActive, TRIAL_DAYS, trialDaysLeft } from "@/lib/entitlements";
 
 const TIERS = [
   {
-    id: "free",
-    name: "Free",
+    id: "trial",
+    name: "Free week",
     price: "CHF 0",
-    note: "with ads",
-    features: ["2 short interviews a week", "Behavioural and your main field", "Summary feedback", "Earn interviews by sharing real ones"],
+    note: `for ${TRIAL_DAYS} days, no card needed`,
+    features: ["Everything in Pro", "Starts when you create your profile", "Your reports stay after the week"],
   },
   {
     id: "pack",
-    name: "Interview pack",
-    price: "CHF 15",
-    note: "10 interviews, no expiry",
-    features: ["Any length and field", "Full feedback and drills", "Interviewer twins", "No ads"],
+    name: `${PRICES.pack.interviews} interviews`,
+    price: `CHF ${PRICES.pack.chf}`,
+    note: "no expiry",
+    features: ["Any round, length and field", "Full feedback and drills", "Interviewer twins", "Good for one application"],
   },
   {
     id: "pro",
     name: "Pro",
-    price: "CHF 12",
-    note: "per month · first week free",
-    features: ["Unlimited practice (fair use)", "Full interview loops", "Progress over time", "Coding and case workspaces"],
-  },
-  {
-    id: "proplus",
-    name: "Pro+",
-    price: "CHF 25",
-    note: "per month",
-    features: ["Everything in Pro", "Video interviewer", "Panel interviews", "Hiring committee debrief"],
+    price: `CHF ${PRICES.pro.chf}`,
+    note: "per month, cancel any time",
+    features: ["Unlimited practice (fair use)", "The whole hiring process, with a debrief", "Progress over time and drills", "Coding and case workspaces"],
   },
 ];
 
 export default function Pricing() {
   const db = readDB();
-  const plan = db.profile.plan;
-  const trial = trialDaysLeft(db);
+  const days = trialDaysLeft(db);
   const credits = creditBalance(db);
-  const active = subscriptionActive(db);
+  const pro = subscriptionActive(db);
   const guest = !db.profile.onboarded;
 
   return (
     <div className="space-y-12">
-      <PageHeader title="Plans" description="Practise for free, buy a pack for one application round, or subscribe while you're actively interviewing." />
+      <PageHeader
+        title="Plans"
+        description={`Your first ${TRIAL_DAYS} days are free, with everything included. After that, buy interviews when you need them, or subscribe while you're actively interviewing.`}
+      />
 
-      <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-5 md:grid-cols-3">
         {TIERS.map((t) => {
-          const current =
-            !guest &&
-            ((t.id === "free" && plan === "free") || (t.id === "pack" && plan === "pack") || (t.id === plan && active));
+          const current = !guest && ((t.id === "trial" && days !== null && !pro) || (t.id === "pack" && credits > 0 && !pro) || (t.id === "pro" && pro));
           return (
             <Card key={t.id} className={`flex flex-col ${current ? "border-accent" : ""}`}>
               <div className="flex items-center justify-between">
@@ -64,15 +57,25 @@ export default function Pricing() {
                 {t.features.map((f) => <li key={f}>{f}</li>)}
               </ul>
               <div className="mt-6">
-                {t.id === "free" && plan !== "free" && <PlanButton guest={guest} action="free" variant="secondary">Switch to free</PlanButton>}
-                {t.id === "pack" && <PlanButton guest={guest} action="pack" variant={plan === "pack" ? "secondary" : "primary"}>{credits > 0 ? `Add 10 (you have ${credits})` : "Buy pack"}</PlanButton>}
-                {t.id === "pro" &&
-                  (plan === "pro" && active ? (
-                    trial !== null ? <PlanButton guest={guest} action="pro">Subscribe · {trial} trial days left</PlanButton> : <div className="text-center text-sm text-muted">Active</div>
+                {t.id === "trial" &&
+                  (guest ? (
+                    <LinkButton href="/onboarding" className="w-full">Start your free week</LinkButton>
                   ) : (
-                    <PlanButton guest={guest} action={db.profile.trialEndsAt ? "pro" : "trial"}>{db.profile.trialEndsAt ? "Subscribe" : "Start free week"}</PlanButton>
+                    <div className="text-center text-sm text-muted">
+                      {pro ? "Included in Pro" : days !== null ? `${days} day${days === 1 ? "" : "s"} left` : "Your free week has ended"}
+                    </div>
                   ))}
-                {t.id === "proplus" && (plan === "proplus" && active ? <div className="text-center text-sm text-muted">Active</div> : <PlanButton guest={guest} action="proplus" variant="secondary">Choose Pro+</PlanButton>)}
+                {t.id === "pack" && (
+                  <PlanButton guest={guest} action="pack" variant={pro ? "secondary" : "primary"}>
+                    {credits > 0 ? `Add ${PRICES.pack.interviews} (you have ${credits})` : `Buy ${PRICES.pack.interviews} interviews`}
+                  </PlanButton>
+                )}
+                {t.id === "pro" &&
+                  (pro ? (
+                    <PlanButton action="cancel" variant="secondary">Cancel Pro</PlanButton>
+                  ) : (
+                    <PlanButton guest={guest} action="pro">Subscribe</PlanButton>
+                  ))}
               </div>
             </Card>
           );
@@ -95,9 +98,10 @@ export default function Pricing() {
       <section className="max-w-2xl">
         <SectionTitle>Questions</SectionTitle>
         <div className="space-y-4 text-[15px]">
-          <p><span className="font-medium">Where do the ads appear?</span> <span className="text-ink-soft">Only on browsing pages for free accounts. Never before or during an interview, and never in your feedback.</span></p>
-          <p><span className="font-medium">Can I cancel?</span> <span className="text-ink-soft">Yes, any time. Packs don&apos;t expire.</span></p>
-          <p><span className="font-medium">How do I get free interviews?</span> <span className="text-ink-soft">Share a real interview you had. Each published report adds one interview.</span></p>
+          <p><span className="font-medium">What happens after the free week?</span> <span className="text-ink-soft">Your reports and progress stay. To keep practising, buy interviews or subscribe to Pro. Nothing is charged automatically.</span></p>
+          <p><span className="font-medium">Can I cancel Pro?</span> <span className="text-ink-soft">Yes, any time. Interviews you bought don&apos;t expire.</span></p>
+          <p><span className="font-medium">Are there ads?</span> <span className="text-ink-soft">Only on browsing pages, for profiles without a plan after the free week. Never before or during an interview, and never in your feedback.</span></p>
+          <p><span className="font-medium">Can I get interviews without paying?</span> <span className="text-ink-soft">Share a real interview you had. Each published report adds one interview.</span></p>
         </div>
       </section>
     </div>

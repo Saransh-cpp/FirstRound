@@ -2,23 +2,14 @@ import Link from "next/link";
 import { Logo } from "./logo";
 import { NavLinks } from "./nav-links";
 import { LinkButton } from "./ui";
-import { readDB, creditBalance } from "@/lib/db";
-import { PLAN_LABEL, trialDaysLeft } from "@/lib/entitlements";
+import { readDB } from "@/lib/db";
+import { planStatus } from "@/lib/entitlements";
 
 /** One header for everyone. Visitors without a profile get "Create profile" instead of plan and settings. */
 export function SiteHeader() {
   const db = readDB();
   const guest = !db.profile.onboarded;
-  const trial = trialDaysLeft(db);
-  const credits = creditBalance(db);
-  const planText =
-    db.profile.plan === "pro" && trial !== null
-      ? `Pro trial · ${trial} days left`
-      : db.profile.plan === "free"
-        ? credits > 0
-          ? `${credits} interview${credits === 1 ? "" : "s"} available`
-          : "Free"
-        : `${PLAN_LABEL[db.profile.plan]}${credits > 0 ? ` · ${credits} credits` : ""}`;
+  const planText = planStatus(db);
   return (
     <header className="border-b border-line bg-paper/90 backdrop-blur">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-8 gap-y-2 px-6 py-4">
