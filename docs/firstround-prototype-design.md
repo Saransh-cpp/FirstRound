@@ -26,7 +26,7 @@ Firstround simulates the hiring process for **a specific job at a specific compa
 | **RAG over real, recent interviews** | Real: Supabase pgvector over public datasets + our curated, dated questions + community reports |
 | **Interviewer twins**, including **verified recruiter twins** | Claude persona builder. A teammate plays a verified recruiter (their own name, consented voice clone) |
 | Voice + **video avatar** interviews, panels, full loops | LiveKit + Deepgram + Claude + Cartesia, plus a ready-made avatar plugin |
-| Free with ads, packs, subscriptions, recruiter and campus plans | Stripe + house-ad slots + B2B portals with seeded demo data |
+| A free week, then bought interviews or a monthly plan; recruiter and campus plans | Stripe + house-ad slots + B2B portals with seeded demo data |
 
 ### Stack
 
@@ -65,7 +65,7 @@ Firstround simulates the hiring process for **a specific job at a specific compa
 
 | User | Gets | Pays with |
 |---|---|---|
-| **Candidates** (start: STEM students and new grads; then any field) | Realistic, role-specific practice, feedback, progress | Free (ads, contributed reports), packs, subscription |
+| **Candidates** (start: STEM students and new grads; then any field) | Realistic, role-specific practice, feedback, progress | A free week, then bought interviews or CHF 10 / month |
 | **Recruiters and companies** | Verified twins for employer branding and "practise with us before the real thing", aggregate insights | Company plan |
 | **Career centres and bootcamps** | Cohorts, assignments, aggregate readiness | Campus licence per seat |
 
@@ -96,8 +96,8 @@ mindmap
       Peer mock interviews
       Evolving dataset
     Business
-      Free with ads
-      Packs and subscriptions
+      Free week, then paid
+      Interviews or monthly plan
       Verified recruiter twins
       Career centres
 ```
@@ -124,7 +124,7 @@ mindmap
 | | Progress radar, readiness per target company, retry drills, spaced repetition | DB aggregation + Claude-generated drills + scheduler |
 | **Community** | Share a real interview (form or 3-min voice debrief) → earn credits | Claude extraction + PII scrub + moderation |
 | | Peer mock interviews (student ↔ student, AI takes notes and scores) | LiveKit room with 2 humans + a Claude notetaker agent |
-| **Business** | Free with ads, packs, Pro, Pro+ | Stripe + ad slots |
+| **Business** | Free week, then 10 interviews or Pro | Stripe + ad slots |
 | | Recruiter portal: create a verified twin | Consent flow + persona builder + voice clone. Seeded demo org |
 | | Career-centre dashboard | Aggregated views over seeded cohort data |
 | | **Model lab**: field models, versions, training data, evals | Config-driven page from `models.yaml` + demo values |
@@ -378,6 +378,7 @@ In the class demo we say it's Claude, so presenting the fine-tuned roster is fin
 | STT | **Deepgram Flux** (~$0.0065/min via LiveKit Inference); Flux Multilingual for FR/DE | Built for agents, with model-integrated end-of-turn. Feed CV and job-ad terms as **keyterms** ("Kubernetes", "LRU", "EBITDA") |
 | End-of-turn + interruptions | LiveKit's end-of-turn model + adaptive interruption | Free for agents hosted on LiveKit Cloud |
 | TTS | **Cartesia Sonic 3.x** (~$50 per 1M chars) | Natural, ~90–190 ms to first audio. Instant voice cloning for **verified twins with consent**. Cheaper option: Inworld TTS |
+| TTS, free path (built) | **Kokoro-82M** (Apache-2.0) via `kokoro-js`, on the candidate's device with WebGPU | No per-interview cost and no audio leaves the device. One-time ~330 MB download, cached by the browser; about 0.7× real time on an M-series Mac, so each sentence is generated while the previous one plays. Without WebGPU (WebAssembly is 2–3× slower than real time) the browser's own voice is used |
 | Persona voices | 6–10 stock voices across gender and accent, one mapped to each persona | Role-based twins never get a cloned real voice |
 
 > **Interview-specific tuning:** candidates pause to think. Use a patient minimum end-of-turn delay (start around 0.8–1.2 s, then tune), an **"I'm thinking…" button** that holds the turn, and a **"type instead"** fallback.
@@ -679,7 +680,7 @@ Internal tools: **Supabase Studio** (data, moderation queue), **PostHog** dashbo
 
 ### 7.3 Pricing · `/pricing`
 
-Cards for Free, Pack, Pro and Pro+, plus "For recruiters" and "For career centres" (§8).
+Cards for the free week, 10 interviews and Pro, plus "For recruiters" and "For career centres" (§8).
 
 ### 7.4 Onboarding · `/onboarding`
 
@@ -695,7 +696,7 @@ Cards for Free, Pack, Pro and Pro+, plus "For recruiters" and "For career centre
 * **This week:** practice goal (e.g. 3 sessions on 2+ days), with streak dots.
 * **Readiness** per target company and a competency radar.
 * **Suggested drills** (weakest competencies), recent reports.
-* Plan badge (trial / Pro / credits / free sessions). Contribute card. Peer-interview invites.
+* Plan status (free week and days left / Pro / interviews left), and the two options once the free week ends. Contribute card. Peer-interview invites.
 
 ### 7.6 Explore · `/explore`
 
@@ -838,19 +839,20 @@ Profile, CVs, languages, notifications, calendar connection, **data** (export, d
 
 ## 8. Plans, pricing, ads, entitlements
 
-### 8.1 Tiers (prices illustrative)
+### 8.1 Tiers
 
-| | **Free** | **Pack** | **Pro** | **Pro+** |
-|---|---|---|---|---|
-| Price | CHF 0, with ads | e.g. CHF 15 for 10 interviews | e.g. CHF 10–15 / month (annual discount), with a free trial | e.g. CHF 25–30 / month |
-| Voice interviews | A few per month, short | 10 credits | Generous fair use | Generous fair use |
-| Video avatar | – | – | – | ✅ |
-| Field models + workspaces | Behavioural + 1 field | ✅ | ✅ | ✅ |
-| Full loops, panels, hiring committee | – | – | Loops | ✅ all |
-| Report | Summary | Full | Full + progress + drills | Full + replay + committee |
-| Verified twins | – | ✅ | ✅ | ✅ |
-| Ads | Yes, never in the interview flow | No | No | No |
-| Earn credits by contributing | ✅ | ✅ | ✅ | ✅ |
+The pricing test: **every new profile gets a free week with everything included**, then is asked to either **buy interviews** or **subscribe to Pro at CHF 10 a month**. There is no forever-free tier; the question is whether a week of real use converts to paying.
+
+| | **Free week** | **10 interviews** | **Pro** |
+|---|---|---|---|
+| Price | CHF 0 for 7 days, no card | CHF 15, no expiry | CHF 10 / month, cancel any time |
+| Interviews | Everything in Pro | 10, any round, length and field | Generous fair use |
+| The whole hiring process + debrief | ✅ | – | ✅ |
+| Report, drills, progress | ✅ | ✅ (drills don't use an interview) | ✅ |
+| Verified and modelled interviewers | ✅ | ✅ | ✅ |
+| Earn an interview by sharing a real one | ✅ | ✅ | ✅ |
+
+When the week ends, Home and Practice show the two options side by side; reports and progress stay readable. Later tiers (e.g. Pro+ with the video interviewer and panels) come after the test.
 
 **Organisations:** **Recruiter / Company** (per verified twin per month + employer-branding page + aggregate insights) and **Campus** (per seat per year + dashboard).
 
@@ -858,7 +860,7 @@ Profile, CVs, languages, notifications, calendar connection, **data** (export, d
 
 ### 8.2 Ads
 
-* **Placement:** landing, explore, company guides, home sidebar, bottom of free summary reports. **Never** on the invite page, in the room, or inside feedback.
+* **Placement:** explore, company guides and the home sidebar, only for profiles without a plan after the free week. **Never** on the invite page, in the room, or inside feedback.
 * **Formats:** sponsor slots (career fairs, course providers, student associations), display ads, and **rewarded ads** ("watch a short ad → +1 drill").
 * **Targeting is contextual only.** CV or transcript content is never used for targeting.
 * **Requirements:** Google-certified CMP for EEA/UK/CH visitors, and `ads.txt`.
@@ -867,15 +869,11 @@ Profile, CVs, languages, notifications, calendar connection, **data** (export, d
 
 ```mermaid
 flowchart TD
-  J["Candidate clicks Join"] --> F{"Feature allowed on plan?<br/>video, panel, loop, field"}
-  F -->|no| UP["Upsell: Pro or Pro+"]
-  F -->|yes| P{"Subscription active?<br/>trial, Pro, Pro+, campus seat"}
+  J["Candidate clicks Start"] --> P{"Pro, or still in the free week?"}
   P -->|yes| GO1["Start"]
-  P -->|no| PK{"Pack credits left?"}
-  PK -->|yes| GO2["Start, use 1 credit"]
-  PK -->|no| FR{"Free sessions left?"}
-  FR -->|yes| GO3["Start, short session"]
-  FR -->|no| WALL["Paywall: trial, pack, rewarded ad,<br/>or contribute a report for +1"]
+  P -->|no| PK{"Bought interviews left?"}
+  PK -->|yes| GO2["Start, use 1 interview<br/>(drills are free)"]
+  PK -->|no| WALL["Choose: buy 10 interviews or Pro,<br/>or share a real interview for +1"]
 ```
 
 * Append-only **credit ledger** (`+10 pack`, `+1 contribution`, `+1 rewarded`, `−1 interview`, `+1 refund`).

@@ -14,6 +14,8 @@ uv sync
 uv run agent.py dev
 ```
 
-When LiveKit keys are present, the room connects over WebRTC and dispatches this agent (`firstround-interviewer`) with the interview id. Without keys, the room falls back to browser speech.
+When LiveKit keys are present, the room connects over WebRTC and dispatches this agent (`firstround-interviewer`) with the interview id. Without keys, the room uses the free browser path instead: the natural voice (Kokoro, running on the candidate's device) to speak and the browser's speech recognition to listen. See "Voice" in `app/README.md`.
+
+**Cost.** LiveKit Cloud, Deepgram and Cartesia all charge beyond their free tiers. As of December 2026, LiveKit's free Build plan includes 1,000 agent minutes a month (a hard cap, no overage billing), and Cartesia's free plan includes 20,000 credits a month, roughly 27 minutes of speech and meant for testing. Enough for a demo, not for a pilot.
 
 Turn-taking is deliberately patient (Flux `eot_threshold` 0.8, `eot_timeout_ms` 6000) because candidates pause to think. The Pause button mutes the microphone so the turn doesn't end.
