@@ -102,13 +102,13 @@ export function coachNote(iv: Interview): string {
 
 function toMessages(iv: Interview, note: string, trailingUser?: string): Anthropic.MessageParam[] {
   const msgs: Anthropic.MessageParam[] = [{ role: "user", content: "(The candidate has joined the call.)" }];
-  for (const t of iv.turns) {
-    if (t.speaker === "interviewer") msgs.push({ role: "assistant", content: t.text });
-    else {
-      const text = t.code ? `${t.text}\n<candidate_code>\n${t.code}\n</candidate_code>` : t.text;
-      msgs.push({ role: "user", content: text || "(silence)" });
-    }
-  }
+  iv.turns.forEach((t, i) => {
+    if (t.speaker === "interviewer") return msgs.push({ role: "assistant", content: t.text });
+    const answer = t.code ? `${t.text}\n<candidate_code>\n${t.code}\n</candidate_code>` : t.text;
+    // Make an interruption explicit: the rest of the interviewer's line was never heard.
+    const cutIn = iv.turns[i - 1]?.interrupted ? "(The candidate cut in here; they did not hear the rest of what you were saying.)\n" : "";
+    msgs.push({ role: "user", content: `${cutIn}${answer || "(silence)"}` });
+  });
   if (trailingUser) msgs.push({ role: "user", content: trailingUser });
   // Coach note as a mid-conversation system message: keeps the cached prefix intact.
   msgs.push({ role: "system", content: note } as unknown as Anthropic.MessageParam);
@@ -116,7 +116,7 @@ function toMessages(iv: Interview, note: string, trailingUser?: string): Anthrop
 }
 
 /** Record a candidate answer and advance the stage machine. Returns the new turn id. */
-function recordAnswer(id: string, text: string, opts: { clientTurnId?: string; durationMs?: number; code?: string }) {
+function recordAnswer(id: string, text: string, opts: { clientTurnId?: string; durationMs?: number; code?: string; heard?: string }) {
   let turnId = "";
   let isNew = false;
   updateInterview(id, (iv) => {
@@ -126,6 +126,14 @@ function recordAnswer(id: string, text: string, opts: { clientTurnId?: string; d
         turnId = existing.id;
         return;
       }
+    }
+    // The candidate cut the interviewer off: keep only what they heard, so the transcript and the
+    // interviewer's own memory don't claim the rest was said.
+    const last = iv.turns[iv.turns.length - 1];
+    const heard = opts.heard?.trim();
+    if (heard && last?.speaker === "interviewer" && heard.length < last.text.trim().length) {
+      last.text = /[?!]$/.test(heard) ? heard : `${heard.replace(/[\s.,;:]+$/, "")}…`;
+      last.interrupted = true;
     }
     const st = stageOf(iv);
     turnId = newId("t");
@@ -208,7 +216,7 @@ export async function gradeTurn(id: string, turnId: string) {
  */
 export async function replyStream(
   id: string,
-  input: { text: string; clientTurnId?: string; durationMs?: number; code?: string; timeUp?: boolean },
+  input: { text: string; clientTurnId?: string; durationMs?: number; code?: string; timeUp?: boolean; heard?: string },
 ): Promise<{ stream: AsyncGenerator<string>; grading: Promise<void> | null }> {
   const before = getInterview(id);
   if (!before?.plan) throw new Error("Interview is not ready");

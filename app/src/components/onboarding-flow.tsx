@@ -264,7 +264,7 @@ export function OnboardingFlow({ initialProfile }: { initialProfile: Profile }) 
           <Card className="space-y-3 text-[15px] text-ink-soft">
             <p>You&apos;ll talk with an AI interviewer, not a real person. If you ask, it will say so.</p>
             <p>We keep a transcript of each interview so you can review it. Audio is not stored.</p>
-            <p>Interviews are untimed unless you choose a timed one. In untimed interviews you can pause, ask for a question again, or type instead of speaking.</p>
+            <p>Interviews last as long as the real round and are timed unless you choose untimed, which you can pause. In any interview you can ask for a question again, or type instead of speaking.</p>
           </Card>
           <label className="flex items-start gap-3 text-[15px]">
             <input

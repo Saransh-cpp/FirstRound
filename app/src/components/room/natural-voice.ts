@@ -27,10 +27,13 @@ let genMsPerChar = 40;
 let audioMsPerChar = 70;
 const blend = (old: number, now: number) => old * 0.6 + now * 0.4;
 
-/** How long a text will take to generate, and how long it will play. */
-export function estimate(text: string) {
-  return { genMs: genMsPerChar * text.length, audioMs: audioMsPerChar * text.length };
+/** How long a text of this many characters will take to generate, and how long it will play. */
+export function estimate(chars: number) {
+  return { genMs: genMsPerChar * chars, audioMs: audioMsPerChar * chars };
 }
+
+/** Generation time ÷ speaking time on this device: below 1, it speaks faster than it can talk. */
+export const speedRatio = () => genMsPerChar / audioMsPerChar;
 
 function set(next: Partial<NaturalState>) {
   state = { ...state, ...next };

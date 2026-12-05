@@ -8,15 +8,25 @@ export function MicCheck() {
   const [state, setState] = useState<"idle" | "listening" | "ok" | "denied" | "insecure">("idle");
   const [level, setLevel] = useState(0);
   const stop = useRef<() => void>(() => {});
+  // Each test gets a number, so a double-click can't leave an earlier microphone open.
+  const run = useRef(0);
 
-  useEffect(() => () => stop.current(), []);
+  useEffect(
+    () => () => {
+      run.current++;
+      stop.current();
+    },
+    [],
+  );
 
   async function start() {
     if (!window.isSecureContext || !navigator.mediaDevices) return setState("insecure");
     // "Test again" while a test is still running: close the old one first.
     stop.current();
+    const mine = ++run.current;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (mine !== run.current) return stream.getTracks().forEach((t) => t.stop());
       const ctx = new AudioContext();
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 512;

@@ -422,10 +422,11 @@ function RoomUI(
                 </div>
               </div>
               {voiceLoading && (
+                <p className="mt-3 text-sm text-muted">Getting {first}&apos;s voice ready. The first time can take a minute or two; after that it&apos;s quicker.</p>
+              )}
+              {wantNatural && !basicVoice && nv.status === "error" && (
                 <p className="mt-3 text-sm text-muted">
-                  {nv.progress < 1
-                    ? `Getting ${first}'s voice ready. This happens once; your browser keeps it for next time.`
-                    : `Getting ${first}'s voice ready…`}
+                  {first}&apos;s natural voice couldn&apos;t be loaded, so {first} will use your browser&apos;s voice. Reload the page to try again.
                 </p>
               )}
 
@@ -535,11 +536,20 @@ function RoomUI(
     (lastTurn?.speaker === "candidate" && sameText(lastTurn.text, engine.liveText)) ||
     (lastTurn?.speaker === "interviewer" && beforeLast?.speaker === "candidate" && sameText(beforeLast.text, engine.liveText));
   const pendingAnswer = replying && engine.liveText.trim() && !answerSaved ? engine.liveText : "";
-  const replySaved = live.turns.some((t) => t.speaker === "interviewer" && sameText(t.text, engine.interviewerText));
-  // A reply already saved but not yet heard stays out of the transcript until the interviewer starts saying it.
-  const unheard = engine.phase === "thinking" && lastTurn?.speaker === "interviewer" && !sameText(lastTurn.text, engine.interviewerText);
+  // Already in the transcript, including a repeat ("Welcome back. …" or "Repeat the question"), which says part of a saved turn again.
+  const said = engine.interviewerText.replace(/^Welcome back\.\s*/, "").replace(/…$/, "").trim();
+  const replySaved = !!said && live.turns.some((t) => t.speaker === "interviewer" && t.text.replace(/…$/, "").trim().endsWith(said));
+  // A new reply, saved but not yet heard, stays out of the transcript until the interviewer starts saying it:
+  // the opening before its first words, or the reply to the answer just sent.
+  const unheard =
+    engine.phase === "thinking" &&
+    lastTurn?.speaker === "interviewer" &&
+    !sameText(lastTurn.text, engine.interviewerText) &&
+    (live.turns.length === 1 ? !engine.interviewerText.trim() : beforeLast?.speaker === "candidate" && sameText(beforeLast.text, engine.liveText));
   const turns = unheard ? live.turns.slice(0, -1) : live.turns;
-  const pendingReply = replying && engine.interviewerText.trim() && !replySaved ? engine.interviewerText : "";
+  // With a voice, the reply shows once it's audible ("speaking"). Typing mode shows it as it streams in.
+  const showsReply = engine.phase === "speaking" || (engine.phase === "thinking" && engine.kind === "text");
+  const pendingReply = showsReply && engine.interviewerText.trim() && !replySaved ? engine.interviewerText : "";
 
   return (
     <div className="fixed inset-0 flex flex-col bg-[#1c1b19] text-[#ece9e4]">

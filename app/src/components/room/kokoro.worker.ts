@@ -35,8 +35,12 @@ function trim(x: Float32Array, rate: number, tail: number): Float32Array<ArrayBu
   while (a < x.length && !loud(a)) a += win;
   let b = x.length;
   while (b > a && !loud(b - win)) b -= win;
-  if (a >= b) return x.slice();
-  return x.slice(Math.max(0, a - Math.round(rate * 0.05)), Math.min(x.length, b + Math.round(rate * tail)));
+  const out = a >= b ? x.slice() : x.slice(Math.max(0, a - Math.round(rate * 0.05)), Math.min(x.length, b + Math.round(rate * tail)));
+  // The model sometimes peaks just above full scale, which clicks on playback: scale those clips down a little.
+  let peak = 0;
+  for (const v of out) peak = Math.max(peak, Math.abs(v));
+  if (peak > 0.95) for (let i = 0; i < out.length; i++) out[i] *= 0.95 / peak;
+  return out;
 }
 
 let tts: KokoroTTS | null = null;

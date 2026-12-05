@@ -298,7 +298,8 @@ function shapeFor(field: FieldId, round?: RoundType): StageShape {
 /** Distribute candidate turns across stages for a round of this many minutes. */
 export function stageTemplate(field: FieldId, minutes: number, drill?: string, round?: RoundType): Stage[] {
   if (drill) {
-    return [{ id: "drill", label: "Practice", turns: 3, goal: `Focused practice on ${drill}.` }];
+    const name = fieldCompetencies(field).find((c) => c.id === drill)?.label ?? drill;
+    return [{ id: "drill", label: "Practice", turns: 3, goal: `Focused practice on ${name.toLowerCase()}.` }];
   }
   const total = answersFor(minutes);
   return shapeFor(field, round).map((s) => ({

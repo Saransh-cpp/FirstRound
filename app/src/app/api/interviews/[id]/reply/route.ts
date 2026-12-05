@@ -6,7 +6,8 @@ export const maxDuration = 60;
 
 /**
  * One interview turn. Used by the browser voice engine and by the LiveKit
- * agent (llm_node). Body: { text, clientTurnId?, durationMs?, code? }.
+ * agent (llm_node). Body: { text, clientTurnId?, durationMs?, code?, heard? }.
+ * `heard`: the candidate interrupted, and this is the part of the last reply they actually heard.
  * Empty text returns the opening line. Responds with streamed plain text.
  */
 export async function POST(req: Request, ctx: RouteContext<"/api/interviews/[id]/reply">) {
@@ -18,7 +19,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/interviews/[id]
   }
   const iv = getInterview(id);
   if (!iv?.plan) return new Response("Interview not ready", { status: 409 });
-  const body = (await req.json()) as { text?: string; clientTurnId?: string; durationMs?: number; code?: string; timeUp?: boolean };
+  const body = (await req.json()) as { text?: string; clientTurnId?: string; durationMs?: number; code?: string; timeUp?: boolean; heard?: string };
   // The LiveKit agent forwards a time-up signal as a sentinel text message.
   if (body.text?.trim() === "__time_up__") {
     body.text = "";
@@ -32,6 +33,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/interviews/[id]
       durationMs: body.durationMs,
       code: body.code,
       timeUp: body.timeUp,
+      heard: typeof body.heard === "string" ? body.heard.slice(0, 4000) : undefined,
     });
     if (grading) after(() => grading);
     const encoder = new TextEncoder();

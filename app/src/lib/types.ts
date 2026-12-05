@@ -248,6 +248,8 @@ export interface Turn {
   clientTurnId?: string;
   code?: string;
   competency?: string;
+  /** Interviewer turns only: the candidate cut in, and `text` is only the part that was heard. */
+  interrupted?: boolean;
 }
 
 export interface Assessment {

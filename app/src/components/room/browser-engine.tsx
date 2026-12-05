@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Engine, EngineOptions, Phase } from "./engine";
-import { estimate, naturalState, naturalSupported, naturalVoiceFor, synthesize } from "./natural-voice";
+import { estimate, naturalState, naturalSupported, naturalVoiceFor, speedRatio, synthesize } from "./natural-voice";
+import { endsSentence, FIRST_PART, nextBreak, nextTarget, waitBefore, type Part } from "./voice-plan";
 
 // Minimal Web Speech API typings (not in lib.dom).
 interface SRAlternative { transcript: string }
@@ -88,27 +89,17 @@ function playSamples(samples: Float32Array<ArrayBuffer>, rate: number, turn: num
   });
 }
 
-/**
- * The natural voice speaks sentences longer than SPLIT_OVER characters in parts of about PART characters,
- * split at commas and colons, so each part is ready before the one before it has finished playing.
- */
-const SPLIT_OVER = 130;
-const PART = 100;
+/** A sentence this short at the start of a reply is an acknowledgement ("Thanks."), not part of the question. */
+const ACK_UNDER = 40;
 
-export function clauses(s: string): string[] {
-  if (s.length <= SPLIT_OVER) return [s];
-  const out: string[] = [];
-  let cur = "";
-  for (const piece of s.split(/(?<=[,;:\u2014\u2013])\s+/)) {
-    if (cur && cur.length >= 30 && cur.length + 1 + piece.length > PART) {
-      out.push(cur);
-      cur = piece;
-    } else cur = cur ? `${cur} ${piece}` : piece;
-  }
-  // A short tail sounds clipped on its own: keep it with the part before.
-  if (out.length && cur.length < 25) out[out.length - 1] += ` ${cur}`;
-  else out.push(cur);
-  return out;
+/** Kokoro reads "A/B" as "A slash B". */
+const forSpeech = (s: string) => s.replace(/\b([A-Z])\/([A-Z])\b/g, "$1 $2");
+
+/** What to repeat: the last reply without a short acknowledgement in front ("Thanks. …"). */
+export function questionPart(text: string) {
+  const parts = text.match(/[^.!?…]+[.!?…]+["')\]]*\s*|[^.!?…]+$/g) ?? [text];
+  while (parts.length > 1 && parts[0].trim().length < ACK_UNDER && !parts[0].trim().endsWith("?")) parts.shift();
+  return parts.join("").trim();
 }
 
 /** Wait this long after the last word before treating the answer as finished. Patient on purpose. */
@@ -168,6 +159,8 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
   // An answer typed while the interviewer was speaking, sent as soon as they stop. Shown right away.
   const queued = useRef<string | null>(null);
   const [queuedText, setQueuedText] = useState("");
+  // When the candidate cuts in: what they had heard of the interviewer's reply, sent with their answer.
+  const heardBeforeCut = useRef<string | undefined>(undefined);
   const micStream = useRef<MediaStream | null>(null);
   // Chosen when the interview starts, so the interviewer keeps one voice throughout.
   const natural = useRef(false);
@@ -230,7 +223,8 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
   }, []);
 
   const speakStream = useCallback(
-    async (res: Response) => {
+    /** `replay`: a repeat of something already said, so cutting it off changes nothing on the server. */
+    async (res: Response, replay = false) => {
       const reader = res.body?.getReader();
       if (!reader) return;
       const dec = new TextDecoder();
@@ -256,6 +250,25 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
         setPhase("speaking");
         setInterviewerText(full);
       };
+      // What the candidate has heard so far, word by word, in case they cut in.
+      const heardParts: string[] = [];
+      let nowPlaying: { text: string; at: number; ms: number } | null = null;
+      const playingPart = (text: string, ms: number) => {
+        if (turn !== turnId) return;
+        nowPlaying = { text, at: performance.now(), ms };
+        nowAudible();
+      };
+      const partDone = (text: string) => {
+        if (turn !== turnId) return;
+        heardParts.push(text);
+        nowPlaying = null;
+      };
+      const heardSoFar = () => {
+        const words = nowPlaying?.text.split(/\s+/) ?? [];
+        const share = nowPlaying ? Math.min(1, (performance.now() - nowPlaying.at) / Math.max(1, nowPlaying.ms)) : 0;
+        return [...heardParts, ...words.slice(0, Math.ceil(words.length * share))].join(" ").trim();
+      };
+      const speechMs = (text: string) => (text.split(/\s+/).length * 420) / optsRef.current.rate;
       // Chrome can drop the `end` event of an utterance it has garbage-collected: keep them alive.
       const spoken: SpeechSynthesisUtterance[] = [];
       // If the natural voice fails mid-reply, the rest is spoken with the browser's voice.
@@ -268,85 +281,101 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
           if (v) u.voice = v;
           u.lang = optsRef.current.language;
           u.rate = optsRef.current.rate;
-          u.onstart = nowAudible;
-          u.onend = u.onerror = () => done();
+          u.onstart = () => playingPart(text, speechMs(text));
+          u.onend = u.onerror = () => {
+            partDone(text);
+            done();
+          };
           spoken.push(u);
           synth.speak(u);
-          setTimeout(done, (text.split(/\s+/).length * 420) / optsRef.current.rate + 3000);
+          setTimeout(done, speechMs(text) + 3000);
         });
+      // The natural voice: the reply is cut into parts that grow as this device can keep up (see voice-plan.ts).
       // Each part is generated while the one before it plays.
-      // A sentence split at commas should flow without a pause in the middle: before its first part plays, wait a moment
-      // if the later parts won't be ready in time. A pause between sentences sounds natural; one mid-sentence doesn't.
-      const headStart = async (firstMs: number, rest: { text: string; ready: boolean }[]) => {
-        let startsAt = firstMs;
-        let readyAt = 0;
-        let wait = 0;
-        for (const p of rest) {
-          const e = estimate(p.text);
-          if (!p.ready) readyAt += e.genMs;
-          wait = Math.max(wait, readyAt - startsAt);
-          startsAt += e.audioMs;
-        }
-        if (wait > 200) await new Promise((r) => setTimeout(r, Math.min(wait, 2500)));
-      };
-      const sayNatural = (s: string) => {
-        const sentence = clauses(s.trim()).map((text) => ({ text, ready: false }));
-        sentence.forEach((part, i) => {
-          pending++;
-          // A comma split gets a short pause, the end of a sentence a longer one.
-          const tail = i < sentence.length - 1 ? 0.12 : 0.3;
-          const audio = synthesize(part.text, naturalId, optsRef.current.rate, tail, () => turn !== turnId);
-          void audio.then(() => (part.ready = true));
-          chain = chain
-            .then(async () => {
-              const a = await audio;
-              if (turn !== turnId) return;
-              if (!a) {
-                natural.current = false;
-                return speakFallback(part.text);
-              }
-              if (i === 0 && sentence.length > 1) await headStart((a.samples.length / a.rate) * 1000, sentence.slice(1));
-              if (turn !== turnId) return;
-              nowAudible();
-              return playSamples(a.samples, a.rate, turn);
-            })
-            .catch(() => {})
-            .finally(() => {
-              pending--;
-              if (streamDone && pending <= 0) resolve();
-            });
+      const parts: (Part & { text: string })[] = [];
+      const queuePart = (text: string) => {
+        pending++;
+        const i = parts.length;
+        const part: Part & { text: string } = { text, chars: text.length, endsSentence: endsSentence(text), requestedAt: performance.now() };
+        parts.push(part);
+        // The end of a sentence gets a longer pause than a comma.
+        const audio = synthesize(forSpeech(text), naturalId, optsRef.current.rate, part.endsSentence ? 0.3 : 0.12, () => turn !== turnId);
+        void audio.then((a) => {
+          part.readyAt = performance.now();
+          if (a) part.durMs = (a.samples.length / a.rate) * 1000;
         });
+        chain = chain
+          .then(async () => {
+            const a = await audio;
+            if (turn !== turnId) return;
+            if (!a) {
+              natural.current = false;
+              return speakFallback(text);
+            }
+            // At the start of a sentence, wait if a later part wouldn't arrive in time: the pause lands here, not mid-sentence.
+            if (i === 0 || parts[i - 1].endsSentence) {
+              const wait = waitBefore(parts, i, performance.now(), estimate, 600);
+              if (wait > 150) await new Promise((r) => setTimeout(r, Math.min(wait, i === 0 ? 2500 : 2000)));
+              if (turn !== turnId) return;
+            }
+            playingPart(text, (a.samples.length / a.rate) * 1000);
+            await playSamples(a.samples, a.rate, turn);
+            partDone(text);
+          })
+          .catch(() => {})
+          .finally(() => {
+            pending--;
+            if (streamDone && pending <= 0) resolve();
+          });
+      };
+      const planParts = (final: boolean) => {
+        for (;;) {
+          const last = parts[parts.length - 1];
+          const target = last ? nextTarget(last.chars, speedRatio()) : FIRST_PART;
+          const at = nextBreak(buffer, target, final, !last);
+          if (at <= 0) return;
+          const text = buffer.slice(0, at).trim();
+          buffer = buffer.slice(at);
+          if (text && !cutOff) queuePart(text);
+          if (!buffer.trim()) {
+            buffer = "";
+            return;
+          }
+        }
       };
       if (voice && window.speechSynthesis) {
         window.speechSynthesis.cancel();
         window.speechSynthesis.resume();
       }
-      let heard = false;
+      let begun = false;
       let silent = false;
       let cutOff = false;
       let check: ReturnType<typeof setTimeout> | undefined;
       const interrupted = new Promise<void>((r) => {
         cut.current = () => {
+          // The server saves the whole reply; tell it how much was actually heard.
+          if (!replay && !cutOff) heardBeforeCut.current = heardSoFar();
           cutOff = true;
           stopNatural();
           window.speechSynthesis?.cancel();
           r();
         };
       });
-      const say = (s: string) => {
-        if (cutOff || !s.trim()) return;
-        if (useNatural) return sayNatural(s);
-        if (!voice || !s.trim() || !window.speechSynthesis || silent) return;
+      // The browser's own voice: one utterance per sentence.
+      const sayBrowser = (s: string) => {
+        if (cutOff || !voice || !s.trim() || !window.speechSynthesis || silent) return;
         pending++;
-        const u = new SpeechSynthesisUtterance(s.trim());
+        const text = s.trim();
+        const u = new SpeechSynthesisUtterance(text);
         if (voiceObj) u.voice = voiceObj;
         u.lang = optsRef.current.language;
         u.rate = optsRef.current.rate;
         u.onstart = () => {
-          heard = true;
-          nowAudible();
+          begun = true;
+          playingPart(text, speechMs(text));
         };
         u.onend = u.onerror = () => {
+          partDone(text);
           pending--;
           if (streamDone && pending <= 0) resolve();
         };
@@ -354,7 +383,7 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
         window.speechSynthesis.speak(u);
         // If the browser never starts speaking, carry on with captions instead of waiting.
         check ??= setTimeout(() => {
-          if (heard) return;
+          if (begun) return;
           silent = true;
           setInterviewerText(full);
           pending = 0;
@@ -371,17 +400,23 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
         full += chunk;
         buffer += chunk;
         if (!voice || audible || silent) setInterviewerText(full);
-        // Speak each complete sentence as soon as it arrives.
-        let m: RegExpMatchArray | null;
-        while ((m = buffer.match(/^([\s\S]*?[.!?…])\s+([\s\S]*)$/))) {
-          say(m[1]);
-          buffer = m[2];
+        if (useNatural) planParts(false);
+        else {
+          // Speak each complete sentence as soon as it arrives.
+          let m: RegExpMatchArray | null;
+          while ((m = buffer.match(/^([\s\S]*?[.!?…])\s+([\s\S]*)$/))) {
+            sayBrowser(m[1]);
+            buffer = m[2];
+          }
         }
       }
       streamDone = true;
-      say(buffer);
+      if (useNatural) planParts(true);
+      else sayBrowser(buffer);
       if (silent) resolve();
-      lastSaid.current = full.trim();
+      // Cut off: "Repeat" should say what was actually heard, which is also what the server keeps.
+      const heardAtCut = heardBeforeCut.current;
+      lastSaid.current = cutOff && !replay && heardAtCut ? heardAtCut : full.trim();
       // The reply is saved once the stream ends: refresh the transcript while it is still being spoken.
       void optsRef.current.afterReply();
       if (pending <= 0) resolve();
@@ -501,10 +536,13 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
       stopListening();
       setPhase("thinking");
       setLiveText(text);
+      setHint(undefined);
+      const heard = heardBeforeCut.current;
+      heardBeforeCut.current = undefined;
       try {
         const res = await fetch(`/api/interviews/${optsRef.current.id}/reply`, {
           method: "POST",
-          body: JSON.stringify({ text, clientTurnId: crypto.randomUUID(), durationMs, code: optsRef.current.getCode(), timeUp }),
+          body: JSON.stringify({ text, clientTurnId: crypto.randomUUID(), durationMs, code: optsRef.current.getCode(), timeUp, heard }),
         });
         await speakStream(res);
       } catch {
@@ -538,8 +576,9 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
   useEffect(() => {
     const t = setInterval(() => {
       if (!listening.current || paused.current || busy.current) return;
-      const has = `${finalText.current}${interim.current}`.trim().length > 0;
-      if (has && lastActivity.current && Date.now() - lastActivity.current > SILENCE_MS) submitNow();
+      // One stray word (a cough or background noise misheard) isn't sent on its own; "Done" still sends it.
+      const words = `${finalText.current}${interim.current}`.trim().split(/\s+/).filter(Boolean).length;
+      if (words >= 2 && lastActivity.current && Date.now() - lastActivity.current > SILENCE_MS) submitNow();
     }, 250);
     return () => clearInterval(t);
   }, [submitNow]);
@@ -592,8 +631,8 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
           else startListening();
         };
         if (opts.resuming && lastSaid.current) {
-          const text = `Welcome back. ${lastSaid.current}`;
-          await speakStream(new Response(text));
+          const text = `Welcome back. ${questionPart(lastSaid.current)}`;
+          await speakStream(new Response(text), true);
           listenOrSend();
           return;
         }
@@ -640,7 +679,7 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
         const wasListening = listening.current;
         stopListening();
         setLiveText("");
-        await speakStream(new Response(lastSaid.current));
+        await speakStream(new Response(questionPart(lastSaid.current)), true);
         busy.current = false;
         const next = takeQueued();
         if (next) void send(next);
