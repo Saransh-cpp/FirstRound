@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { Avatar, Badge, Card, SectionTitle } from "@/components/ui";
 import { JoinPanel } from "@/components/join-panel";
 import { readDB } from "@/lib/db";
-import { FIELDS, fieldCompetencies, LENGTH_LABEL, stageTemplate } from "@/lib/fields";
+import { FIELDS, fieldCompetencies, stageTemplate } from "@/lib/fields";
 import { companyFor, isSimulated, processFor } from "@/lib/companies";
 import { questionsForCompany } from "@/lib/retrieval";
 import { backgroundLine, fmtMonth } from "@/lib/view";
@@ -15,7 +15,7 @@ export default async function Invite(props: PageProps<"/invites/[id]">) {
   if (!iv) notFound();
   const persona = db.personas[iv.personaId];
   const company = companyFor(iv.job.companySlug);
-  const stages = iv.plan?.stages ?? stageTemplate(iv.job.field, iv.length, iv.drillCompetency, iv.round?.type);
+  const stages = iv.plan?.stages ?? stageTemplate(iv.job.field, iv.durationMin, iv.drillCompetency, iv.round?.type);
   const proc = processFor(iv.job);
   const comps = iv.plan?.competencies ?? fieldCompetencies(iv.job.field);
   const recent = company ? questionsForCompany(company.slug).slice(0, 3) : [];
@@ -33,7 +33,7 @@ export default async function Invite(props: PageProps<"/invites/[id]">) {
         </h1>
         <p className="mt-1 text-ink-soft">
           {iv.job.company}
-          {iv.job.location ? ` · ${iv.job.location}` : ""} · {iv.drillCompetency ? "3 questions" : iv.timed ? `Timed, ${iv.durationMin} minutes` : `${LENGTH_LABEL[iv.length]}, untimed`} ·{" "}
+          {iv.job.location ? ` · ${iv.job.location}` : ""} · {iv.drillCompetency ? "3 questions" : iv.timed ? `Timed, ${iv.durationMin} minutes` : `${iv.durationMin} minutes, untimed`} ·{" "}
           {iv.mode === "coach" ? "Coach mode" : "Exam mode"} · {iv.medium === "voice" ? "Speaking" : "Typing"}
         </p>
         <div className="mt-3 flex flex-wrap gap-2">

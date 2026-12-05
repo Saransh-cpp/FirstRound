@@ -3,7 +3,7 @@ import { readDB, newId, updateDB } from "@/lib/db";
 import { createInterview } from "@/lib/interviews";
 import { canUseLoops } from "@/lib/entitlements";
 import { interviewersFor, isSimulated, pickInterviewer, processFor, roundField, roundRef } from "@/lib/companies";
-import type { Difficulty, Job, Length, Medium, Mode } from "@/lib/types";
+import type { Difficulty, Job, Medium, Mode } from "@/lib/types";
 
 /** The full process: every interview round of the role (assessments skipped), then a committee debrief. */
 export async function POST(req: Request) {
@@ -15,7 +15,6 @@ export async function POST(req: Request) {
     job: Job;
     jobAdText: string;
     mode: Mode;
-    length: Length;
     medium?: Medium;
     difficulty?: Difficulty;
     timed?: boolean;
@@ -33,7 +32,6 @@ export async function POST(req: Request) {
       personaId: pickInterviewer(round, personas, field),
       mode: b.mode,
       medium: b.medium ?? "voice",
-      length: round.type === "screen" ? "short" : b.length,
       difficulty: b.difficulty ?? "realistic",
       timed: !!b.timed,
       focus: round.focus ?? [],

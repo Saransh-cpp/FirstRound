@@ -1,4 +1,4 @@
-import type { Company, FieldId, InterviewRound, Job, Length, Persona, RoleGuide, Round } from "./types";
+import type { Company, FieldId, InterviewRound, Job, Persona, RoleGuide, Round } from "./types";
 
 // Company guides: one entry per exact role, with that role's hiring process.
 // All companies and people are fictional.
@@ -798,11 +798,8 @@ export function roundRef(rounds: Round[], id: string): InterviewRound | undefine
   return { id: x.id, label: x.label, type: x.type, detail: x.detail, minutes: x.minutes, with: x.with, number: i + 1, total: rounds.length };
 }
 
-/** Closest practice length to the real round. */
-export function lengthForRound(round?: Round): Length {
-  const m = round?.minutes ?? 45;
-  return m <= 25 ? "short" : m <= 40 ? "standard" : "long";
-}
+/** Used only when an interview has no round: a typical interview round. */
+export const DEFAULT_ROUND_MINUTES = 45;
 
 /** Interviewers for a job: people at the company first, then the general ones. */
 export function interviewersFor(personas: Persona[], companySlug?: string) {

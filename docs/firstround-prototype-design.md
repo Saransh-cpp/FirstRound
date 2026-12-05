@@ -706,7 +706,7 @@ A **search bar** (company, role, field or city) and field filters over **company
 
 1. **The job:** paste the ad, pick a demo job, or arrive via the Chrome extension. The router shows *"Detected: Software engineering · intern · technical round → fr-swe"*.
 2. **Your interviewer:** *your next interviewer* (role-based twin or a verified twin if the company has one) / *a general interviewer* / *a tough senior expert* / *a panel*. Shows a preview of what was kept and dropped from pasted profiles.
-3. **Format:** single round or **full loop**. Focus areas, duration, difficulty (default challenging), **mode** (exam / coach / drill), **medium** (voice / video avatar / text), workspace (auto from field), language.
+3. **Format:** single round or **full loop**. Every round is as long as the real one (no duration to pick), timed by default. Focus areas, difficulty (default challenging), **mode** (exam / coach / drill), **medium** (voice / video avatar / text), workspace (auto from field), language.
 
 ### 7.8 Invite · `/invites/[id]`
 
@@ -846,7 +846,7 @@ The pricing test: **every new profile gets a free week with everything included*
 | | **Free week** | **10 interviews** | **Pro** |
 |---|---|---|---|
 | Price | CHF 0 for 7 days, no card | CHF 15, no expiry | CHF 10 / month, cancel any time |
-| Interviews | Everything in Pro | 10, any round, length and field | Generous fair use |
+| Interviews | Everything in Pro | 10, any round and field, each as long as the real round | Generous fair use |
 | The whole hiring process + debrief | ✅ | – | ✅ |
 | Report, drills, progress | ✅ | ✅ (drills don't use an interview) | ✅ |
 | Verified and modelled interviewers | ✅ | ✅ | ✅ |

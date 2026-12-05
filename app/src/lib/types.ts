@@ -16,7 +16,6 @@ export type Level = (typeof LEVELS)[number];
 
 export type Mode = "exam" | "coach";
 export type Medium = "voice" | "text";
-export type Length = "short" | "standard" | "long";
 export type Difficulty = "gentle" | "realistic" | "challenging";
 /** "free": no paid plan (the free week, or after it). "pack": bought interviews. "pro": the monthly plan. */
 export type PlanTier = "free" | "pack" | "pro";
@@ -296,9 +295,9 @@ export interface Interview {
   personaId: string;
   mode: Mode;
   medium: Medium;
-  length: Length;
   /** Timed interviews run on a fixed clock and can't be paused. */
   timed: boolean;
+  /** As long as the real round (from the company guide or the field's usual process). */
   durationMin: number;
   deadlineAt?: string;
   difficulty: Difficulty;

@@ -104,7 +104,7 @@ export async function buildPersona(pasted: string, job: Job): Promise<Omit<Perso
 
 export async function generatePlan(iv: Interview, persona: Persona, profile: Profile) {
   const field = iv.job.field;
-  const stages = stageTemplate(field, iv.length, iv.drillCompetency, iv.round?.type);
+  const stages = stageTemplate(field, iv.durationMin, iv.drillCompetency, iv.round?.type);
   let competencies = fieldCompetencies(field);
   if (iv.drillCompetency) competencies = competencies.filter((c) => c.id === iv.drillCompetency).map((c) => ({ ...c, mustCover: true, weight: 1 }));
   if (iv.focus.length) competencies = competencies.map((c) => (iv.focus.includes(c.id) ? { ...c, mustCover: true } : c));

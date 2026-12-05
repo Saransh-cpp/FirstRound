@@ -1,4 +1,4 @@
-import type { Competency, FieldId, Length, RoundType, Stage } from "./types";
+import type { Competency, FieldId, RoundType, Stage } from "./types";
 
 /**
  * Field packs. Each "Firstround field model" is Claude + one of these packs
@@ -257,13 +257,10 @@ export const FIELDS: Record<FieldId, FieldPack> = {
   },
 };
 
-export const LENGTH_TURNS: Record<Length, number> = { short: 6, standard: 9, long: 14 };
-export const LENGTH_MINUTES: Record<Length, number> = { short: 10, standard: 20, long: 30 };
-export const LENGTH_LABEL: Record<Length, string> = {
-  short: "About 10 minutes",
-  standard: "About 15–20 minutes",
-  long: "About 30 minutes",
-};
+/** How many answers fit in a round: about one every two minutes, so a 45-minute round has about 20. */
+export function answersFor(minutes: number) {
+  return Math.max(4, Math.round(minutes * 0.45));
+}
 
 type StageShape = { id: string; label: string; goal: string; share: number }[];
 
@@ -298,12 +295,12 @@ function shapeFor(field: FieldId, round?: RoundType): StageShape {
   return (round && ROUND_STAGES[round]) || FIELDS[field].stages;
 }
 
-/** Distribute candidate turns across stages for a given length and round. */
-export function stageTemplate(field: FieldId, length: Length, drill?: string, round?: RoundType): Stage[] {
+/** Distribute candidate turns across stages for a round of this many minutes. */
+export function stageTemplate(field: FieldId, minutes: number, drill?: string, round?: RoundType): Stage[] {
   if (drill) {
     return [{ id: "drill", label: "Practice", turns: 3, goal: `Focused practice on ${drill}.` }];
   }
-  const total = LENGTH_TURNS[length];
+  const total = answersFor(minutes);
   return shapeFor(field, round).map((s) => ({
     id: s.id,
     label: s.label,

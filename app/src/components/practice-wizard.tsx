@@ -5,9 +5,9 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Avatar, Badge, Button, Card, Chip, Choice, Input, Label, Notice, Select, Textarea } from "./ui";
 import { backgroundLine } from "@/lib/view";
-import { FIELDS, fieldCompetencies, LENGTH_LABEL, LENGTH_MINUTES } from "@/lib/fields";
-import { isSimulated, lengthForRound, pickInterviewer, processFor, roundField } from "@/lib/companies";
-import { FIELD_IDS, type Difficulty, type FieldId, type Job, type Length, type Medium, type Mode, type Persona, type Round } from "@/lib/types";
+import { FIELDS, fieldCompetencies } from "@/lib/fields";
+import { DEFAULT_ROUND_MINUTES, isSimulated, pickInterviewer, processFor, roundField } from "@/lib/companies";
+import { FIELD_IDS, type Difficulty, type FieldId, type Job, type Medium, type Mode, type Persona, type Round } from "@/lib/types";
 
 const STEP_LABELS = ["The job", "The round", "Your interviewer", "Format"];
 /** Round id for "the whole process". */
@@ -72,12 +72,12 @@ export function PracticeWizard({
   const [profileText, setProfileText] = useState("");
   const [showTwin, setShowTwin] = useState(false);
   const [mode, setMode] = useState<Mode>("coach");
-  const [length, setLength] = useState<Length>(lengthForRound(initial?.round));
   const [difficulty, setDifficulty] = useState<Difficulty>("realistic");
   const [medium, setMedium] = useState<Medium>("voice");
   const [focus, setFocus] = useState<string[]>(initialFocus.length ? initialFocus : (initial?.round.focus ?? []));
   const [goalId, setGoalId] = useState(initialGoalId ?? "");
-  const [timed, setTimed] = useState(false);
+  // Real rounds run on a clock; untimed practice is the exception you choose.
+  const [timed, setTimed] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
 
@@ -85,6 +85,7 @@ export function PracticeWizard({
   const rounds = proc?.rounds ?? [];
   const interviewRounds = rounds.filter(isSimulated);
   const round = rounds.find((r) => r.id === roundId);
+  const minutes = round?.minutes ?? DEFAULT_ROUND_MINUTES;
   const loop = roundId === ALL;
   const field: FieldId = job ? (round ? roundField(round, job.field) : job.field) : "swe";
   const selected = personas.find((p) => p.id === personaId);
@@ -119,7 +120,6 @@ export function PracticeWizard({
     setRoundId(r.id);
     setPersonaId(custom?.persona.id ?? pickInterviewer(r, personas, roundField(r, job.field)));
     setFocus(r.focus ?? []);
-    setLength(lengthForRound(r));
   }
 
   async function buildTwin() {
@@ -150,7 +150,6 @@ export function PracticeWizard({
         roundId: loop ? undefined : roundId,
         personaId,
         mode,
-        length,
         difficulty,
         medium,
         focus,
@@ -461,27 +460,21 @@ export function PracticeWizard({
                 selected={!timed}
                 onClick={() => setTimed(false)}
                 title="Untimed"
-                description="Move through the stages at your own pace. Pause whenever you need."
+                description="The same round, without the clock: move through the stages at your own pace and pause whenever you need."
               />
               <Choice
                 selected={timed}
                 onClick={() => setTimed(true)}
                 title="Timed"
-                description={`A fixed ${LENGTH_MINUTES[length]} minutes${loop ? " per round" : ""} with a visible clock, like the real interview. It can't be paused once it starts.`}
+                description={`${loop ? "Each round runs as long as the real one" : `${minutes} minutes`} with a visible clock, like the real interview. It can't be paused once it starts.`}
               />
             </div>
           </div>
 
           <div className="grid gap-6 sm:grid-cols-3">
             <div>
-              <Label hint={round?.minutes ? `The real round is about ${round.minutes} min.` : undefined}>Length</Label>
-              <Select value={length} onChange={(e) => setLength(e.target.value as Length)}>
-                {(["short", "standard", "long"] as Length[]).map((l) => (
-                  <option key={l} value={l}>
-                    {timed ? `${LENGTH_MINUTES[l]} minutes` : LENGTH_LABEL[l]}
-                  </option>
-                ))}
-              </Select>
+              <Label>Length</Label>
+              <p className="py-2 text-[15px]">{loop ? "Each round as long as the real one" : `${minutes} minutes, as long as the real round`}</p>
             </div>
             <div>
               <Label>Difficulty</Label>

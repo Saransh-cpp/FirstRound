@@ -37,7 +37,7 @@ Force a mode with `FIRSTROUND_LLM=api|cli|offline`. CLI mode runs on your person
 2. **Practice → The job.** Paste the job ad, or just type the company and role. *Who will interview you?* is optional: a title, a few lines or their public profile text. Or start from a company guide.
 3. **The round.** The company's whole hiring process for that role. Pick a live interview round; online assessments are listed but marked "Not simulated".
 4. **Your interviewer.** Preselected for the round, or the one you described.
-5. **Format.** Coach or exam, timed or untimed, length, difficulty, speaking or typing, focus areas, goal.
+5. **Format.** Coach or exam, timed (the default) or untimed, difficulty, speaking or typing, focus areas, goal. There is no length to choose: every interview is as long as the real round.
 6. **Invitation.** The interviewer, what to expect, the company's process with this round highlighted, a microphone check. The natural voice starts downloading here.
 7. **The call.** A pre-join screen, then a video-call-style room. You answer out loud (or type); the interviewer follows up on what you said.
 8. **The report.** Strengths first, evidence quotes, and *Practise this* drills.
@@ -55,7 +55,9 @@ Force a mode with `FIRSTROUND_LLM=api|cli|offline`. CLI mode runs on your person
 
 **Interviewer profiles** show a professional background like a LinkedIn page: current role, previous roles, education, skills and languages. *Who will interview you?* on the job step (or *Model my interviewer* later) builds one from a title, a few lines or a pasted public profile. Contact details and anything personal are dropped, the display name is a pseudonym, and the pasted text isn't stored. The interviewer introduces themselves by name and role; the screen labels them as an AI interviewer, and they say so if asked.
 
-**Timed and untimed interviews.** Untimed interviews move by stage and can be paused. Timed interviews (10, 20 or 30 minutes) show a countdown, can't be paused, and the interviewer closes when time is up. Joining the room uses nothing; an interview is used only when the candidate presses Start, after a clear warning and a confirmation for timed ones.
+**Real round length.** Every interview lasts as long as the real round: the company guide's duration (a 45-minute ML case is 45 minutes), or the usual duration for the field when there is no guide. The plan scales with it, about one answer every two minutes. *The whole process* gives each round its own real length. Only drills (one skill, three questions) are short.
+
+**Timed and untimed interviews.** Timed is the default: a countdown for the round's real length, no pausing, and the interviewer closes when time is up. Untimed is the same round without the clock; it moves by stage and can be paused. Joining the room uses nothing; an interview is used only when the candidate presses Start, after a clear warning and a confirmation for timed ones.
 
 **The interview room** looks like a video call: a pre-join screen ("Ready to join?") with your camera preview, then a call with the interviewer's camera off, your self-view (camera on or off, shown only to you, never recorded or sent), captions, and side panels for typing, notes or code, and the assessor view. You can type at any time. Sending while the interviewer speaks interrupts them; while a reply is being prepared, Send waits. Typed answers show in the panel as soon as they're sent. The interviewer counts as speaking, and their caption appears, from the first sound, not when the reply's text arrives. After a reload, the pre-join offers *Rejoin*, and the interviewer repeats the last question.
 

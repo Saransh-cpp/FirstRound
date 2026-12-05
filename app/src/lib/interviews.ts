@@ -1,8 +1,8 @@
 import { getInterview, newId, readDB, updateDB, updateInterview } from "./db";
 import { generatePlan, writeReport, committeeDebrief } from "./ai";
 import { modelsForField } from "./models";
-import { LENGTH_MINUTES } from "./fields";
-import type { Difficulty, Interview, InterviewRound, Job, Length, Medium, Mode } from "./types";
+import { DEFAULT_ROUND_MINUTES } from "./companies";
+import type { Difficulty, Interview, InterviewRound, Job, Medium, Mode } from "./types";
 
 export interface CreateParams {
   jobAdText: string;
@@ -10,7 +10,6 @@ export interface CreateParams {
   personaId: string;
   mode: Mode;
   medium: Medium;
-  length: Length;
   difficulty: Difficulty;
   focus: string[];
   timed?: boolean;
@@ -31,9 +30,9 @@ export function createInterview(p: CreateParams): Interview {
     personaId: p.personaId,
     mode: p.mode,
     medium: p.medium,
-    length: p.length,
     timed: !!p.timed && !p.drillCompetency,
-    durationMin: p.drillCompetency ? 5 : LENGTH_MINUTES[p.length],
+    // Practice is as long as the real round. Drills are short exercises, not rounds.
+    durationMin: p.drillCompetency ? 5 : (p.round?.minutes ?? DEFAULT_ROUND_MINUTES),
     difficulty: p.difficulty,
     focus: p.focus,
     drillCompetency: p.drillCompetency,
