@@ -37,16 +37,31 @@ export async function POST(req: Request, ctx: RouteContext<"/api/interviews/[id]
     });
     if (grading) after(() => grading);
     const encoder = new TextEncoder();
+    let cancelled = false;
     const readable = new ReadableStream({
       async pull(controller) {
         try {
           const { value, done } = await stream.next();
+          if (cancelled) return;
           if (done) controller.close();
           else controller.enqueue(encoder.encode(value));
         } catch (err) {
+          if (cancelled) return;
           console.error("reply stream failed", err);
-          controller.enqueue(encoder.encode(" Sorry, I lost my train of thought. Could you say that again?"));
-          controller.close();
+          try {
+            controller.enqueue(encoder.encode(" Sorry, I lost my train of thought. Could you say that again?"));
+            controller.close();
+          } catch {}
+        }
+      },
+      // The candidate left mid-reply (closed the tab, lost the connection): finish the reply anyway, so it is saved
+      // and the transcript doesn't end on an unanswered answer. Rejoining then repeats it.
+      async cancel() {
+        cancelled = true;
+        try {
+          while (!(await stream.next()).done) {}
+        } catch (err) {
+          console.error("finishing an abandoned reply failed", err);
         }
       },
     });

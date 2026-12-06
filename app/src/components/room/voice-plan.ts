@@ -6,7 +6,8 @@
  * "Thanks, Alex." followed by a long question. So:
  * - the first part is short, so the interviewer starts talking quickly;
  * - each later part may only be as much longer as this device can keep up with;
- * - parts break at the end of a sentence where possible, otherwise at a comma, colon or dash;
+ * - parts break at the end of a sentence where possible, otherwise at a comma, colon or dash, and a long
+ *   stretch without any punctuation between words;
  * - before a sentence starts, playback waits a moment if a later part wouldn't arrive in time, so any
  *   unavoidable pause falls between sentences, never in the middle of one.
  */
@@ -17,6 +18,13 @@ const MAX_PART = 160;
 
 const ENDS_SENTENCE = /[.!?…]["')\]]*$/;
 export const endsSentence = (text: string) => ENDS_SENTENCE.test(text.trim());
+const ENDS_CLAUSE = /[,;:\u2014\u2013]$/;
+
+/** Silence kept after a part: a sentence end pauses, a comma briefly, a cut between words not at all. */
+export const pauseAfter = (text: string) => (endsSentence(text) ? 0.3 : ENDS_CLAUSE.test(text.trim()) ? 0.12 : 0.03);
+
+// A long stretch without punctuation is cut between words, before one of these where possible.
+const BEFORE_WORD = /\s(?=(?:and|or|but|so|because|that|which|who|whose|when|where|while|whether|if|how|what|why|to|with|for|on|in|into|through|of|from|by|about|after|before|than|without|across|since|until|unless)\b)/gi;
 
 /** Positions just after each sentence end or clause break that is followed by more text. */
 function breaks(text: string, re: RegExp) {
@@ -28,7 +36,7 @@ function breaks(text: string, re: RegExp) {
  * for more of the reply to arrive. `first`: the reply's first part, which goes out as soon as it can.
  */
 export function nextBreak(text: string, target: number, final: boolean, first: boolean): number {
-  const limit = Math.round(target * 1.3);
+  const limit = Math.min(MAX_PART, Math.round(target * 1.3));
   if (final && text.trim().length <= limit) return text.trim() ? text.length : -1;
   // Later parts aren't urgent (earlier ones are still playing): wait until there's enough text to choose well.
   if (!final && !first && text.length < limit) return -1;
@@ -38,9 +46,19 @@ export function nextBreak(text: string, target: number, final: boolean, first: b
   if (sentence !== undefined) return sentence;
   const clause = clauses.filter((i) => i <= limit && i >= target * 0.6).pop();
   if (clause !== undefined) return clause;
+  // Nothing within reach. A break a little further on is fine, but not one so far that the part would be too
+  // long to generate in time (the first part most of all, as the candidate is waiting for it).
+  const furthest = first ? Math.round(limit * 1.25) : Math.min(MAX_PART, Math.round(limit * 1.6));
   const later = [...sentences, ...clauses].filter((i) => i > limit).sort((a, b) => a - b)[0];
-  if (later !== undefined) return later;
-  return final ? text.length : -1;
+  if (later !== undefined && later <= furthest) return later;
+  if (text.trim().length <= furthest) return final ? text.length : -1;
+  // A long stretch without punctuation: cut between words, before a connecting word if there is one.
+  const lo = Math.max(MIN_PART, Math.round(target * 0.6));
+  const inRange = (i: number) => i >= lo && i <= limit;
+  const before = [...text.matchAll(BEFORE_WORD)].map((m) => (m.index ?? 0) + 1).filter(inRange).pop();
+  if (before !== undefined) return before;
+  const space = [...text.matchAll(/\s+/g)].map((m) => (m.index ?? 0) + m[0].length).filter(inRange).pop();
+  return space ?? (later !== undefined ? later : final ? text.length : -1);
 }
 
 /** Size of the next part, from the last one and how fast this device generates speech (generation time ÷ speech time). */

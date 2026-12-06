@@ -59,9 +59,11 @@ function webkit() {
   return /iPhone|iPad|iPod/.test(ua) || (/AppleWebKit/.test(ua) && !/Chrome|Chromium|Edg|OPR/.test(ua));
 }
 
-/** English only for now; other languages keep the browser's voice. */
+/** English only for now; other languages keep the browser's voice. Safe to call while rendering on the server. */
+export const naturalLanguage = (language: string) => language.toLowerCase().startsWith("en");
+
 export const naturalSupported = (language: string) =>
-  language.toLowerCase().startsWith("en") && typeof WebAssembly !== "undefined" && typeof Worker !== "undefined" && !webkit();
+  naturalLanguage(language) && typeof WebAssembly !== "undefined" && typeof Worker !== "undefined" && !webkit();
 
 let retries = 0;
 
@@ -100,7 +102,8 @@ function startWorker() {
     const m = e.data;
     if (m.type === "progress") set({ progress: m.total ? Math.min(1, m.loaded / m.total) : 0 });
     else if (m.type === "ready") {
-      if (m.msPerChar > 0) genMsPerChar = m.msPerChar;
+      // The warm-up runs on an idle page; during a call generation measured about 1.5× slower, so start from that.
+      if (m.msPerChar > 0) genMsPerChar = m.msPerChar * 1.5;
       set({ status: "ready", progress: 1 });
     } else if (m.type === "error") fail();
     else if (m.type === "unsupported") set({ status: "unsupported" });

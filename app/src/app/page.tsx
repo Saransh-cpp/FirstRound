@@ -28,7 +28,7 @@ export default function Landing() {
               <LinkButton href={start}>Start practising</LinkButton>
               <LinkButton href="#how" variant="ghost">How it works</LinkButton>
             </div>
-            <p className="mt-4 text-sm text-muted">Untimed by default, or timed like the real thing.</p>
+            <p className="mt-4 text-sm text-muted">Every round as long as the real one, on the clock.</p>
           </div>
 
           {/* Static preview of an interview invitation */}
@@ -95,7 +95,7 @@ export default function Landing() {
           <h2 className="font-serif text-3xl">Timing and feedback</h2>
           <div className="mt-8 grid gap-8 md:grid-cols-3">
             {[
-              ["Timed or untimed", "Practise at your own pace, or choose a fixed time limit with a visible clock, like the real interview."],
+              ["As long as the real round", "Each interview lasts as long as the real round at that company, with a visible clock. Prefer to pause? Choose untimed."],
               ["Clear before the clock starts", "Untimed interviews can be paused. Timed ones can't, so you get a clear warning and confirm before the clock starts. Nothing is used until then."],
               ["Kind feedback", "Specific and honest, never a single score."],
             ].map(([t, d]) => (

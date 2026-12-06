@@ -19,7 +19,8 @@ export interface Engine {
   pause(): void;
   resume(): void;
   submitNow(): void;
-  sendText(text: string): void;
+  /** Resolves whether the answer reached the server (the browser engine), so the UI can give it back if not. */
+  sendText(text: string): Promise<boolean> | void;
   repeat(): void;
   /** Timed interviews: the clock ran out. The interviewer closes the interview. */
   timeUp(): void;
@@ -37,6 +38,8 @@ export interface EngineOptions {
   resuming: boolean;
   timed: boolean;
   lastInterviewerText: string;
+  /** The last interviewer line that asked something, for "Repeat" when the last line didn't. */
+  lastQuestionText: string;
   getCode: () => string | undefined;
   /** Called after each interviewer reply. Resolves true when the interview has ended. */
   afterReply: () => Promise<boolean>;

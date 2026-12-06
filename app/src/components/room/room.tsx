@@ -6,7 +6,7 @@ import { Logo } from "../logo";
 import { Avatar, Button, cx, Level } from "../ui";
 import { BrowserEngine, primeAudio } from "./browser-engine";
 import { LiveKitEngine } from "./livekit-engine";
-import { loadNaturalVoice, naturalState, naturalSupported, serverNaturalState, subscribeNatural } from "./natural-voice";
+import { loadNaturalVoice, naturalLanguage, naturalState, serverNaturalState, subscribeNatural } from "./natural-voice";
 import type { Engine, EngineOptions } from "./engine";
 import * as I from "./icons";
 
@@ -90,6 +90,7 @@ export function Room(props: RoomProps) {
   }, [conn, props.id]);
 
   const lastInterviewer = [...props.initialTurns].reverse().find((t) => t.speaker === "interviewer")?.text ?? "";
+  const lastQuestion = [...props.initialTurns].reverse().find((t) => t.speaker === "interviewer" && t.text.includes("?"))?.text ?? "";
   const opts: EngineOptions = {
     id: props.id,
     language: props.language,
@@ -100,6 +101,7 @@ export function Room(props: RoomProps) {
     resuming: props.initialTurns.length > 0,
     timed: props.timed,
     lastInterviewerText: lastInterviewer,
+    lastQuestionText: lastQuestion,
     getCode: () => {
       const { notes: n, shareNotes: s } = notesRef.current;
       if (!s || !n.trim() || n === sharedRef.current) return undefined;
@@ -258,12 +260,14 @@ function RoomUI(
   const text = p.medium === "text";
   // The natural voice downloads once per browser; the invitation page usually starts it.
   const nv = useSyncExternalStore(subscribeNatural, naturalState, serverNaturalState);
-  const wantNatural = !text && p.settings.naturalVoice && engine.kind === "browser";
+  const wantNatural = !text && p.settings.naturalVoice && engine.kind === "browser" && naturalLanguage(p.language);
   const [basicVoice, setBasicVoice] = useState(false);
+  // Starts the download, or settles at once that this device will use the browser's voice (no WebGPU, Safari).
   useEffect(() => {
-    if (wantNatural && naturalSupported(p.language)) loadNaturalVoice();
-  }, [wantNatural, p.language]);
-  const voiceLoading = wantNatural && nv.status === "loading" && !basicVoice;
+    if (wantNatural) loadNaturalVoice();
+  }, [wantNatural]);
+  // "idle" too: until the voice has started loading, joining would fall back to the browser's voice for the whole call.
+  const voiceLoading = wantNatural && (nv.status === "idle" || nv.status === "loading") && !basicVoice;
 
   const finish = useCallback(async () => {
     if (endedOnce.current) return;
@@ -359,11 +363,12 @@ function RoomUI(
 
   // You can always type. Sending while the interviewer speaks interrupts them; while a reply is being prepared, wait.
   const canSend = engine.phase !== "thinking";
-  const submitDraft = () => {
+  const submitDraft = async () => {
     const t = draft.trim();
     if (!t || !canSend) return;
     setDraft("");
-    engine.sendText(t);
+    // Didn't reach the server: put it back so nothing typed is lost.
+    if ((await engine.sendText(t)) === false) setDraft((d) => d || t);
   };
 
   const togglePanel = (x: Panel) => p.setPanel(p.panel === x ? "none" : x);
@@ -453,7 +458,7 @@ function RoomUI(
                     </div>
                   ) : (
                     <p className="mt-6 text-[15px] text-ink-soft">
-                      {first} will introduce the format first. This interview is untimed: turn your microphone off whenever you need a moment, and {first} will wait.
+                      {rejoining ? `${first} will pick up where you left off.` : `${first} will introduce the format first.`} This interview is untimed: turn your microphone off whenever you need a moment, and {first} will wait.
                     </p>
                   )}
                   {paywall && (

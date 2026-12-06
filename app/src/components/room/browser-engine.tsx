@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Engine, EngineOptions, Phase } from "./engine";
 import { estimate, naturalState, naturalSupported, naturalVoiceFor, speedRatio, synthesize } from "./natural-voice";
-import { endsSentence, FIRST_PART, nextBreak, nextTarget, waitBefore, type Part } from "./voice-plan";
+import { endsSentence, FIRST_PART, nextBreak, nextTarget, pauseAfter, waitBefore, type Part } from "./voice-plan";
 
 // Minimal Web Speech API typings (not in lib.dom).
 interface SRAlternative { transcript: string }
@@ -89,17 +89,26 @@ function playSamples(samples: Float32Array<ArrayBuffer>, rate: number, turn: num
   });
 }
 
-/** A sentence this short at the start of a reply is an acknowledgement ("Thanks."), not part of the question. */
-const ACK_UNDER = 40;
-
 /** Kokoro reads "A/B" as "A slash B". */
 const forSpeech = (s: string) => s.replace(/\b([A-Z])\/([A-Z])\b/g, "$1 $2");
 
-/** What to repeat: the last reply without a short acknowledgement in front ("Thanks. …"). */
+// Sentences that only acknowledge, move on or coach, rather than set up the question.
+const FILLER =
+  /^(okay|ok|thanks|thank you|great|good|got it|right|sure|alright|all right|perfect|nice|i see|understood|fair enough|of course|interesting|no problem|no worries|no rush|take your time|good question|(that )?makes sense|that('s| is) (a |an )?(really |very )?(helpful|clear|useful|fair|great|good|interesting|solid|nice)|let'?s (keep going|move on|go on|continue|get back|carry on|switch|turn|go into|dig)|((one|a|quick|small|a small|here'?s a) )?(tip|suggestion)\b)/i;
+
+/**
+ * What "Repeat" and "Welcome back" say: the question, with the sentence that sets it up, but without an
+ * acknowledgement or a coaching tip in front. A full stop inside a number ("p = 0.04") doesn't end a sentence.
+ * Returns the whole text if it asks nothing.
+ */
 export function questionPart(text: string) {
-  const parts = text.match(/[^.!?…]+[.!?…]+["')\]]*\s*|[^.!?…]+$/g) ?? [text];
-  while (parts.length > 1 && parts[0].trim().length < ACK_UNDER && !parts[0].trim().endsWith("?")) parts.shift();
-  return parts.join("").trim();
+  const sentences = text.trim().split(/(?<=[.!?…]["')\]]*)\s+/).filter(Boolean);
+  const q = sentences.findIndex((x) => x.endsWith("?"));
+  if (q < 0) return text.trim();
+  // End with the last question: drop a trailing "Take your time." or the words before a cut.
+  const last = sentences.findLastIndex((x) => x.endsWith("?"));
+  const setup = sentences[q - 1];
+  return sentences.slice(setup && !FILLER.test(setup) ? q - 1 : q, last + 1).join(" ");
 }
 
 /** Wait this long after the last word before treating the answer as finished. Patient on purpose. */
@@ -140,6 +149,8 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
   const [notice, setNotice] = useState<string | undefined>();
   // A gentle hint after a long silence, cleared as soon as we hear the candidate.
   const [hint, setHint] = useState<string | undefined>();
+  // Why the last answer or reply didn't go through; shown until the next send.
+  const [sendError, setSendError] = useState<string | undefined>();
   const silentRounds = useRef(0);
   const levelRef = useRef(0);
   const phaseRef = useRef<Phase>("intro");
@@ -152,13 +163,26 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
   const interim = useRef("");
   const lastActivity = useRef(0);
   const speechStart = useRef(0);
+  // What the candidate last heard the interviewer say, and the last thing they heard that asked something.
   const lastSaid = useRef(opts.lastInterviewerText);
+  const lastAsked = useRef(opts.lastQuestionText || opts.lastInterviewerText);
+  const remember = useCallback((text: string) => {
+    lastSaid.current = text;
+    if (text.includes("?")) lastAsked.current = text;
+  }, []);
+  // "Take your time." asks nothing: repeat the last question instead.
+  const toRepeat = () => {
+    const q = questionPart(lastSaid.current);
+    return q.includes("?") ? q : questionPart(lastAsked.current || lastSaid.current);
+  };
   const pendingTimeUp = useRef(false);
   // Stops the interviewer mid-reply (the candidate sent an answer while they were speaking).
   const cut = useRef<(() => void) | null>(null);
   // An answer typed while the interviewer was speaking, sent as soon as they stop. Shown right away.
   const queued = useRef<string | null>(null);
   const [queuedText, setQueuedText] = useState("");
+  // Told whether a queued answer reached the server once it is sent.
+  const queuedDelivered = useRef<((ok: boolean) => void) | undefined>(undefined);
   // When the candidate cuts in: what they had heard of the interviewer's reply, sent with their answer.
   const heardBeforeCut = useRef<string | undefined>(undefined);
   const micStream = useRef<MediaStream | null>(null);
@@ -266,7 +290,9 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
       const heardSoFar = () => {
         const words = nowPlaying?.text.split(/\s+/) ?? [];
         const share = nowPlaying ? Math.min(1, (performance.now() - nowPlaying.at) / Math.max(1, nowPlaying.ms)) : 0;
-        return [...heardParts, ...words.slice(0, Math.ceil(words.length * share))].join(" ").trim();
+        // Speech isn't evenly spread over a clip, so round down rather than claim a word that wasn't heard.
+        const count = share >= 1 ? words.length : Math.floor(words.length * share);
+        return [...heardParts, ...words.slice(0, count)].join(" ").trim();
       };
       const speechMs = (text: string) => (text.split(/\s+/).length * 420) / optsRef.current.rate;
       // Chrome can drop the `end` event of an utterance it has garbage-collected: keep them alive.
@@ -298,8 +324,7 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
         const i = parts.length;
         const part: Part & { text: string } = { text, chars: text.length, endsSentence: endsSentence(text), requestedAt: performance.now() };
         parts.push(part);
-        // The end of a sentence gets a longer pause than a comma.
-        const audio = synthesize(forSpeech(text), naturalId, optsRef.current.rate, part.endsSentence ? 0.3 : 0.12, () => turn !== turnId);
+        const audio = synthesize(forSpeech(text), naturalId, optsRef.current.rate, pauseAfter(text), () => turn !== turnId);
         void audio.then((a) => {
           part.readyAt = performance.now();
           if (a) part.durMs = (a.samples.length / a.rate) * 1000;
@@ -353,8 +378,11 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
       let check: ReturnType<typeof setTimeout> | undefined;
       const interrupted = new Promise<void>((r) => {
         cut.current = () => {
-          // The server saves the whole reply; tell it how much was actually heard.
-          if (!replay && !cutOff) heardBeforeCut.current = heardSoFar();
+          // The server saves the whole reply; tell it how much was actually heard. "Repeat" should say only that, too.
+          if (!replay && !cutOff) {
+            heardBeforeCut.current = heardSoFar();
+            if (streamDone) remember(heardBeforeCut.current || lastSaid.current);
+          }
           cutOff = true;
           stopNatural();
           window.speechSynthesis?.cancel();
@@ -415,8 +443,7 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
       else sayBrowser(buffer);
       if (silent) resolve();
       // Cut off: "Repeat" should say what was actually heard, which is also what the server keeps.
-      const heardAtCut = heardBeforeCut.current;
-      lastSaid.current = cutOff && !replay && heardAtCut ? heardAtCut : full.trim();
+      if (!replay) remember(cutOff && heardBeforeCut.current ? heardBeforeCut.current : full.trim());
       // The reply is saved once the stream ends: refresh the transcript while it is still being spoken.
       void optsRef.current.afterReply();
       if (pending <= 0) resolve();
@@ -440,7 +467,7 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
       // Nothing was heard (no voice, or it never started): show the reply as text.
       if (!audible) setInterviewerText(full);
     },
-    [voice, setPhase],
+    [voice, setPhase, remember],
   );
 
   const ensureRec = useCallback(() => {
@@ -530,23 +557,37 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
   }, []);
 
   const send = useCallback(
-    async (text: string, durationMs?: number, timeUp?: boolean): Promise<void> => {
-      if (busy.current || ended.current) return;
+    /** `delivered` learns whether the answer reached the server, so a typed answer can go back in the box if not. */
+    async (text: string, durationMs?: number, timeUp?: boolean, delivered?: (ok: boolean) => void): Promise<void> => {
+      if (busy.current || ended.current) return delivered?.(false);
       busy.current = true;
       stopListening();
       setPhase("thinking");
       setLiveText(text);
       setHint(undefined);
+      setSendError(undefined);
       const heard = heardBeforeCut.current;
       heardBeforeCut.current = undefined;
+      let res: Response | null = null;
       try {
-        const res = await fetch(`/api/interviews/${optsRef.current.id}/reply`, {
+        res = await fetch(`/api/interviews/${optsRef.current.id}/reply`, {
           method: "POST",
           body: JSON.stringify({ text, clientTurnId: crypto.randomUUID(), durationMs, code: optsRef.current.getCode(), timeUp, heard }),
         });
-        await speakStream(res);
-      } catch {
-        setInterviewerText("Sorry, the connection dropped for a moment. Your answer is saved. Could you say the last part again?");
+      } catch {}
+      if (!res?.ok) {
+        // Never read an error page aloud. Keep what was heard before a cut-in for the retry.
+        heardBeforeCut.current = heard;
+        delivered?.(false);
+        setLiveText("");
+        setSendError("Your answer didn't reach us. Check your connection and send it again.");
+      } else {
+        delivered?.(true);
+        try {
+          await speakStream(res);
+        } catch {
+          setSendError("The connection dropped while the interviewer was replying. Your answer is saved; you can ask them to repeat.");
+        }
       }
       busy.current = false;
       const done = await optsRef.current.afterReply();
@@ -558,7 +599,7 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
         return send("", undefined, true);
       } else {
         const next = takeQueued();
-        if (next) return send(next);
+        if (next) return send(next, undefined, undefined, queuedDelivered.current);
         startListening();
       }
     },
@@ -609,7 +650,7 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
       levelRef,
       canListen,
       autoTurns: false,
-      notice: notice ?? (voice && SRClass === undefined ? noSpeechNotice() : hint),
+      notice: notice ?? sendError ?? (voice && SRClass === undefined ? noSpeechNotice() : hint),
       async start(options) {
         natural.current = voice && opts.naturalVoice && naturalSupported(opts.language) && naturalState().status === "ready" && options?.natural !== false;
         // Busy until the opening has been spoken: anything typed meanwhile waits for it.
@@ -627,11 +668,11 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
         const listenOrSend = () => {
           busy.current = false;
           const next = takeQueued();
-          if (next) void send(next);
+          if (next) void send(next, undefined, undefined, queuedDelivered.current);
           else startListening();
         };
         if (opts.resuming && lastSaid.current) {
-          const text = `Welcome back. ${questionPart(lastSaid.current)}`;
+          const text = `Welcome back. ${toRepeat()}`;
           await speakStream(new Response(text), true);
           listenOrSend();
           return;
@@ -665,13 +706,17 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
       },
       submitNow,
       sendText(text: string) {
-        // While the interviewer has the floor, the answer waits (and shows) until they stop; if they are speaking, stop them now.
-        if (busy.current) {
-          queue(text);
-          if (phaseRef.current === "speaking") cut.current?.();
-          return;
-        }
-        void send(text);
+        return new Promise<boolean>((delivered) => {
+          // While the interviewer has the floor, the answer waits (and shows) until they stop; if they are speaking, stop them now.
+          if (busy.current) {
+            queuedDelivered.current?.(false);
+            queuedDelivered.current = delivered;
+            queue(text);
+            if (phaseRef.current === "speaking") cut.current?.();
+            return;
+          }
+          void send(text, undefined, undefined, delivered);
+        });
       },
       async repeat() {
         if (!lastSaid.current || busy.current) return;
@@ -679,10 +724,10 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
         const wasListening = listening.current;
         stopListening();
         setLiveText("");
-        await speakStream(new Response(questionPart(lastSaid.current)), true);
+        await speakStream(new Response(toRepeat()), true);
         busy.current = false;
         const next = takeQueued();
-        if (next) void send(next);
+        if (next) void send(next, undefined, undefined, queuedDelivered.current);
         else if (wasListening || phaseRef.current === "speaking") startListening();
       },
       timeUp() {
@@ -702,7 +747,7 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
         setPhase("ended");
       },
     }),
-    [phase, interviewerText, liveText, queuedText, canListen, notice, hint, SRClass, voice, opts.resuming, opts.id, opts.naturalVoice, opts.language, speakStream, startListening, stopListening, submitNow, send, ensureRec, setPhase, queue, takeQueued],
+    [phase, interviewerText, liveText, queuedText, canListen, notice, sendError, hint, SRClass, voice, opts.resuming, opts.id, opts.naturalVoice, opts.language, speakStream, startListening, stopListening, submitNow, send, ensureRec, setPhase, queue, takeQueued],
   );
 
   return <>{children(engine)}</>;

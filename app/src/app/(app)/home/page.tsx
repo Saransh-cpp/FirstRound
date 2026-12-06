@@ -7,7 +7,7 @@ import { needsPlan, planStatus, showAds } from "@/lib/entitlements";
 import { ChoosePlan } from "@/components/choose-plan";
 import { goalProgress, practiceNextStats, practiceOptions } from "@/lib/goals";
 import { daysUntil, fmtDate, greeting, READINESS, sessionsThisWeek } from "@/lib/view";
-import { FIELDS } from "@/lib/fields";
+import { FIELDS, fieldCompetencies } from "@/lib/fields";
 
 export default function Home() {
   const db = readDB();
@@ -166,7 +166,7 @@ export default function Home() {
                   <Card className="flex items-center gap-4 transition-colors hover:border-line-strong">
                     <Avatar name={p.displayName} verified={p.kind === "verified"} />
                     <div className="min-w-0">
-                      <div className="truncate font-medium">{iv.drillCompetency ? `Practice: ${iv.drillCompetency.replace(/_/g, " ")}` : iv.job.title}</div>
+                      <div className="truncate font-medium">{iv.drillCompetency ? `Practice: ${fieldCompetencies(iv.job.field).find((c) => c.id === iv.drillCompetency)?.label ?? iv.drillCompetency.replace(/_/g, " ")}` : iv.job.title}</div>
                       <div className="truncate text-sm text-ink-soft">
                         {iv.round ? `${iv.round.label} · ` : ""}with {p.displayName} · {iv.job.company}
                         {iv.goalId && db.goals[iv.goalId] ? ` · ${db.goals[iv.goalId].title}` : ""}
@@ -219,7 +219,7 @@ export default function Home() {
             {done.slice(0, 6).map((iv) => (
               <Link key={iv.id} href={`/interviews/${iv.id}/report`} className="flex items-center justify-between gap-4 px-6 py-4 hover:bg-paper">
                 <div className="min-w-0">
-                  <div className="truncate">{iv.drillCompetency ? `Practice: ${iv.drillCompetency.replace(/_/g, " ")}` : iv.job.title}</div>
+                  <div className="truncate">{iv.drillCompetency ? `Practice: ${fieldCompetencies(iv.job.field).find((c) => c.id === iv.drillCompetency)?.label ?? iv.drillCompetency.replace(/_/g, " ")}` : iv.job.title}</div>
                   <div className="text-sm text-muted">
                     {iv.round ? iv.round.label : FIELDS[iv.job.field].label} · {iv.job.company} · {fmtDate(iv.endedAt ?? iv.createdAt)}
                   </div>
