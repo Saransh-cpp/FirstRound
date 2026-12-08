@@ -1,8 +1,14 @@
 import { getInterview, newId, readDB, updateDB, updateInterview } from "./db";
-import { generatePlan, writeReport, committeeDebrief } from "./ai";
+import { correctTranscript, generatePlan, writeReport, committeeDebrief } from "./ai";
+import { ASSESS_MINUTES, PARTS } from "./assess";
+import { generateAssessPlan, gradeAssessment } from "./assess-ai";
+import { correctTurns } from "./corrections";
 import { modelsForField } from "./models";
-import { DEFAULT_ROUND_MINUTES } from "./companies";
 import type { Difficulty, Interview, InterviewRound, Job, Medium, Mode } from "./types";
+
+/** Every interview is about this long; the plan sizes its stages from it. */
+export const INTERVIEW_MINUTES = 15;
+export const PRACTICE_MINUTES = 5;
 
 export interface CreateParams {
   jobAdText: string;
@@ -18,6 +24,8 @@ export interface CreateParams {
   roundIndex?: number;
   goalId?: string;
   round?: InterviewRound;
+  /** The scored first interview: ten fixed items instead of a free conversation. */
+  assessment?: boolean;
 }
 
 export function createInterview(p: CreateParams): Interview {
@@ -31,8 +39,9 @@ export function createInterview(p: CreateParams): Interview {
     mode: p.mode,
     medium: p.medium,
     timed: !!p.timed && !p.drillCompetency,
-    // Practice is as long as the real round. Drills are short exercises, not rounds.
-    durationMin: p.drillCompetency ? 5 : (p.round?.minutes ?? DEFAULT_ROUND_MINUTES),
+    // One fixed, short length, so a first try is cheap. Practice rounds on one area are shorter still.
+    durationMin: p.assessment ? ASSESS_MINUTES : p.drillCompetency ? PRACTICE_MINUTES : INTERVIEW_MINUTES,
+    kind: p.assessment ? "assessment" : undefined,
     difficulty: p.difficulty,
     focus: p.focus,
     drillCompetency: p.drillCompetency,
@@ -63,6 +72,28 @@ export async function ensurePlan(id: string) {
   const db = readDB();
   const persona = db.personas[iv.personaId];
   try {
+    if (iv.kind === "assessment") {
+      const { opening, state, usage } = await generateAssessPlan(iv, persona, db.profile);
+      return updateInterview(id, (cur) => {
+        cur.assess = state;
+        // The room shows the three parts as its stages. Nothing else of a practice plan applies.
+        cur.plan = {
+          opening,
+          stages: PARTS.map((p) => ({ id: p.id, label: p.label, turns: state.items.filter((i) => i.part === p.part).length, goal: "" })),
+          competencies: [],
+          questions: [],
+          cvHooks: [],
+          companyContext: "",
+        };
+        cur.status = "ready";
+        cur.planError = undefined;
+        if (usage) {
+          cur.usage.inputTokens += usage.inputTokens;
+          cur.usage.outputTokens += usage.outputTokens;
+          cur.usage.usd += usage.usd;
+        }
+      });
+    }
     const plan = await generatePlan(iv, persona, db.profile);
     return updateInterview(id, (cur) => {
       cur.plan = plan;
@@ -78,8 +109,47 @@ export async function ensurePlan(id: string) {
 }
 
 export async function finalizeReport(id: string) {
-  const iv = getInterview(id);
-  if (!iv || iv.report) return;
+  let iv = getInterview(id);
+  if (!iv || iv.report || iv.assess?.result) return;
+  // First fix what speech recognition misheard, so the feedback is about what was said. If that fails, the
+  // feedback is written on the answers as heard.
+  if (!iv.corrections) {
+    try {
+      const { proposed, usage } = await correctTranscript(iv, readDB().profile);
+      iv = updateInterview(id, (cur) => {
+        cur.corrections = correctTurns(cur, proposed);
+        if (usage) {
+          cur.usage.inputTokens += usage.inputTokens;
+          cur.usage.outputTokens += usage.outputTokens;
+          cur.usage.usd += usage.usd;
+        }
+      });
+    } catch (err) {
+      console.error("transcript correction failed", err);
+    }
+  }
+  if (iv.assess) {
+    try {
+      const { result, usage } = await gradeAssessment(iv, readDB().profile);
+      updateInterview(id, (cur) => {
+        cur.assess!.result = result;
+        cur.status = "done";
+        cur.reportError = undefined;
+        if (usage) {
+          cur.usage.inputTokens += usage.inputTokens;
+          cur.usage.outputTokens += usage.outputTokens;
+          cur.usage.usd += usage.usd;
+        }
+      });
+    } catch (err) {
+      console.error("assessment grading failed", err);
+      updateInterview(id, (cur) => {
+        cur.reportError = "We couldn't score the assessment this time. Your transcript is saved.";
+        cur.status = "done";
+      });
+    }
+    return;
+  }
   try {
     const { report, usage } = await writeReport(iv);
     updateInterview(id, (cur) => {
@@ -134,7 +204,7 @@ export function roomState(iv: Interview) {
     })),
     coachNote: iv.coachNote ?? "",
     turns: iv.turns.map((t) => ({ id: t.id, speaker: t.speaker, text: t.text })),
-    hasReport: !!iv.report,
+    hasReport: !!iv.report || !!iv.assess?.result,
     reportError: iv.reportError,
   };
 }

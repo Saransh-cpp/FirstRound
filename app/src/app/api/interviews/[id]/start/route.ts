@@ -1,3 +1,4 @@
+import { withUser } from "@/lib/accounts";
 import { requireInterviewReady } from "@/lib/guard";
 import { readDB, updateDB } from "@/lib/db";
 import { entitlementFor } from "@/lib/entitlements";
@@ -6,7 +7,7 @@ import { entitlementFor } from "@/lib/entitlements";
  * The candidate pressed Start in the room. This is the moment a credit is used,
  * and for timed interviews the moment the clock starts.
  */
-export async function POST(_req: Request, ctx: RouteContext<"/api/interviews/[id]/start">) {
+export const POST = withUser(async (_req: Request, ctx: RouteContext<"/api/interviews/[id]/start">) => {
   const denied = requireInterviewReady();
   if (denied) return denied;
   const { id } = await ctx.params;
@@ -27,4 +28,4 @@ export async function POST(_req: Request, ctx: RouteContext<"/api/interviews/[id
     return { startedAt: cur.startedAt, deadlineAt: cur.deadlineAt ?? null };
   });
   return Response.json(out);
-}
+});

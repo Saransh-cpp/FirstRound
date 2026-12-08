@@ -224,7 +224,7 @@ export function mockOpening(iv: Interview, persona: Persona, company?: Company) 
   const middle = (iv.plan?.stages ?? []).filter((s) => s.id !== "intro" && s.id !== "questions").map((s) => s.label.toLowerCase());
   const timing = iv.timed
     ? `We have ${iv.durationMin} minutes.`
-    : "There's no time limit, and you can pause whenever you need.";
+    : `It takes about ${iv.durationMin} minutes. Mute your microphone whenever you need a moment.`;
   const round = iv.round ? ` This is the ${roundPhrase(iv.round.label)} for the ${iv.job.title} role.` : "";
   return `Hi, ${who}.${round} We'll talk about ${middle.join(", then ")}, and you'll have time for questions at the end. ${timing} To start, could you briefly introduce yourself?`;
 }

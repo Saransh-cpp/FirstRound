@@ -22,7 +22,7 @@ export interface ServeConfig {
 export interface ModelEntry {
   name: string;
   display: string;
-  role: "router" | "interviewer" | "grader" | "planner" | "coach" | "committee" | "persona" | "parser";
+  role: "router" | "interviewer" | "grader" | "planner" | "coach" | "committee" | "persona" | "parser" | "judge" | "assessor";
   field?: FieldId;
   serve: ServeConfig;
   /** Values shown on the Model lab page. Demo values for the prototype. */
@@ -122,6 +122,21 @@ export const MODELS: ModelEntry[] = [
     role: "parser",
     serve: think("claude-sonnet-5-5", "low", 4000),
     lab: { version: "1", status: "live", trainingData: "Annotated CVs and interview reports" },
+  },
+  {
+    // Checks each answer of an assessment against its expected elements, between the answer and the interviewer's next line.
+    name: "fr-judge",
+    display: "Assessment · Live check",
+    role: "judge",
+    serve: think("claude-haiku-5-5", "low", 1500),
+    lab: { version: "1", status: "beta", trainingData: "Answers marked against expected elements" },
+  },
+  {
+    name: "fr-assessor",
+    display: "Assessment · Grader",
+    role: "assessor",
+    serve: think("claude-sonnet-5-5", "medium", 16000),
+    lab: { version: "1", status: "beta", trainingData: "Answers marked against expected elements" },
   },
   ...fieldEntries(),
 ];

@@ -41,6 +41,56 @@ function set(next: Partial<NaturalState>) {
 }
 
 export const naturalState = () => state;
+
+// ---------- Google voice (when the server has a key): same interface, nothing to download ----------
+
+let cloud = false;
+let cloudLanguage = "en-US";
+let cloudFails = 0;
+
+/** Speak with the server's Google voice instead of the on-device model. Safe to call many times. */
+export function enableCloudVoice(language: string) {
+  if (typeof window === "undefined") return;
+  cloudLanguage = language;
+  if (cloud) return;
+  cloud = true;
+  cloudFails = 0;
+  // A sentence comes back in well under a second.
+  genMsPerChar = 8;
+  worker?.terminate();
+  worker = null;
+  set({ status: "ready", progress: 1 });
+}
+
+export const cloudVoiceOn = () => cloud;
+
+async function cloudSynthesize(text: string, voice: string, speed: number, tail: number, skip?: () => boolean): Promise<Audio | null> {
+  if (state.status !== "ready" || skip?.()) return null;
+  const t0 = performance.now();
+  try {
+    const res = await fetch("/api/voice/speak", {
+      method: "POST",
+      body: JSON.stringify({ text, voiceKey: voice, gender: voice.startsWith("af_") ? "female" : "male", language: cloudLanguage, rate: speed }),
+      signal: AbortSignal.timeout(8000 + text.length * 20),
+    });
+    if (!res.ok) throw new Error(String(res.status));
+    const rate = Number(res.headers.get("x-sample-rate")) || 24000;
+    const bytes = await res.arrayBuffer();
+    const pcm = new Int16Array(bytes, 0, Math.floor(bytes.byteLength / 2));
+    if (!pcm.length) throw new Error("empty");
+    // The pause after the sentence is added here, as silence.
+    const samples = new Float32Array(pcm.length + Math.round(tail * rate));
+    for (let i = 0; i < pcm.length; i++) samples[i] = pcm[i] / 32768;
+    cloudFails = 0;
+    genMsPerChar = blend(genMsPerChar, (performance.now() - t0) / text.length);
+    audioMsPerChar = blend(audioMsPerChar, ((pcm.length / rate) * 1000) / text.length);
+    return { samples, rate };
+  } catch {
+    // The caller says this sentence with the browser's voice. Twice in a row: stop asking Google for this visit.
+    if (++cloudFails >= 2) set({ status: "error" });
+    return null;
+  }
+}
 const SERVER_STATE: NaturalState = { status: "idle", progress: 0 };
 export const serverNaturalState = () => SERVER_STATE;
 export function subscribeNatural(fn: () => void) {
@@ -63,7 +113,8 @@ function webkit() {
 export const naturalLanguage = (language: string) => language.toLowerCase().startsWith("en");
 
 export const naturalSupported = (language: string) =>
-  naturalLanguage(language) && typeof WebAssembly !== "undefined" && typeof Worker !== "undefined" && !webkit();
+  cloud ||
+  (naturalLanguage(language) && typeof WebAssembly !== "undefined" && typeof Worker !== "undefined" && !webkit());
 
 let retries = 0;
 
@@ -85,6 +136,7 @@ function fail() {
 
 /** Start downloading the voice (once per tab). Safe to call many times. */
 export function loadNaturalVoice() {
+  if (cloud) return;
   if (typeof window === "undefined" || state.status === "loading" || state.status === "ready" || state.status === "unsupported") return;
   if (!("gpu" in navigator) || webkit()) return set({ status: "unsupported" });
   retries = 0;
@@ -151,7 +203,7 @@ export function synthesize(text: string, voice: string, speed: number, tail: num
       worker!.postMessage({ type: "speak", id, text, voice, speed, tail });
     });
   };
-  const result = line.then(run);
+  const result = line.then(cloud ? () => cloudSynthesize(text, voice, speed, tail, skip) : run);
   line = result;
   return result;
 }

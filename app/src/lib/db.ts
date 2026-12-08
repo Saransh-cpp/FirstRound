@@ -3,13 +3,22 @@ import path from "node:path";
 import crypto from "node:crypto";
 import type { DB, Interview, Persona, Profile } from "./types";
 import { SEED_PERSONAS } from "./seed";
+import { currentUid } from "./tenant";
 
 /**
- * Local JSON store for the prototype (single user, single process).
+ * JSON store for the prototype (single process): one file per account, under users/<account id>/.
  * Production target: Supabase Postgres with the same shapes.
  */
-const DIR = process.env.FR_DATA_DIR || path.join(process.cwd(), ".data");
-const FILE = path.join(DIR, "db.json");
+export const DATA_DIR = process.env.FR_DATA_DIR || path.join(process.cwd(), ".data");
+
+export const userDir = (uid: string) => path.join(DATA_DIR, "users", uid);
+
+/** The file of the account this request belongs to (see tenant.ts). There is no shared file. */
+function file() {
+  const uid = currentUid();
+  if (!uid) throw new Error("No signed-in account for this request.");
+  return path.join(userDir(uid), "db.json");
+}
 const VERSION = 2;
 
 /** Every new profile starts with a free week with everything included. */
@@ -52,6 +61,7 @@ function fresh(): DB {
 }
 
 export function readDB(): DB {
+  const FILE = file();
   if (!fs.existsSync(FILE)) {
     const db = fresh();
     writeDB(db);
@@ -88,7 +98,8 @@ export function readDB(): DB {
 }
 
 export function writeDB(db: DB) {
-  fs.mkdirSync(DIR, { recursive: true });
+  const FILE = file();
+  fs.mkdirSync(path.dirname(FILE), { recursive: true });
   const tmp = `${FILE}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(db, null, 2));
   fs.renameSync(tmp, FILE);
@@ -123,9 +134,9 @@ export function newId(prefix: string) {
   return `${prefix}_${crypto.randomBytes(6).toString("hex")}`;
 }
 
-/** CV and background are both needed before any interview. */
+/** A CV is all an interview needs. */
 export function profileReady(db: DB) {
-  return !!db.profile.cv && !!db.profile.background;
+  return !!db.profile.cv;
 }
 
 export function creditBalance(db: DB) {

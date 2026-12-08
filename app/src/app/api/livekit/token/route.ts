@@ -1,10 +1,11 @@
+import { withUser } from "@/lib/accounts";
 import { AccessToken, RoomAgentDispatch, RoomConfiguration } from "livekit-server-sdk";
 import { getInterview, readDB } from "@/lib/db";
 
 const AGENT_NAME = "firstround-interviewer";
 
 /** Mints a LiveKit token and dispatches the Python interview agent into the room. */
-export async function GET(req: Request) {
+export const GET = withUser(async (req: Request) => {
   const url = process.env.LIVEKIT_URL;
   const key = process.env.LIVEKIT_API_KEY;
   const secret = process.env.LIVEKIT_API_SECRET;
@@ -33,4 +34,4 @@ export async function GET(req: Request) {
     ],
   });
   return Response.json({ configured: true, url, token: await at.toJwt(), room });
-}
+});

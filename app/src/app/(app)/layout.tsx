@@ -1,17 +1,19 @@
-import { Footer, SiteHeader } from "@/components/nav";
-import { GuestGate } from "@/components/guest-gate";
-import { readDB } from "@/lib/db";
+import { Logo } from "@/components/logo";
+import { LinkButton } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 
-/** Screens that need a profile. Visitors see them as a locked preview. */
+/** The frame around Feedback: the logo, and one way back to Start. */
 export default function AppLayout({ children }: { children: React.ReactNode }) {
-  const guest = !readDB().profile.onboarded;
   return (
-    <>
-      <SiteHeader />
-      <main className="mx-auto w-full max-w-6xl flex-1 px-6 py-12">{guest ? <GuestGate>{children}</GuestGate> : children}</main>
-      <Footer />
-    </>
+    <div className="wash flex-1">
+      <header className="mx-auto flex w-full max-w-5xl items-center justify-between px-6 py-6">
+        <Logo />
+        <LinkButton href="/" variant="secondary" className="px-4 py-2 text-sm">
+          New interview
+        </LinkButton>
+      </header>
+      <main className="mx-auto w-full max-w-3xl px-6 pb-24 pt-4">{children}</main>
+    </div>
   );
 }

@@ -1,31 +1,64 @@
 @import "tailwindcss";
 
 /*
-  Firstround visual system: calm, warm, low contrast.
-  Interviews are stressful; the interface should not add to it.
-  - Warm paper background, soft ink, one muted accent.
-  - Sage for strengths, sand for "focus next". No alarm reds.
-  - Generous spacing, 16px+ text. Untimed by default; timed interviews show a calm countdown.
+  Firstround visual system.
+  - Light, neutral surfaces with near-black ink; one brand colour (iris) for actions and focus.
+  - Four grade colours, used for grades only and always with a number or label next to them:
+    0 slate (not shown yet), 1 amber (developing), 2 sky (solid), 3 emerald (strong).
+  - The interview itself is dark, like a call.
 */
 @theme {
-  --color-paper: #f6f4ef;
-  --color-paper-deep: #efebe3;
-  --color-card: #fffefb;
-  --color-ink: #2a2723;
-  --color-ink-soft: #57514a;
-  --color-muted: #8a8379;
-  --color-line: #e7e2d9;
-  --color-line-strong: #d6cfc3;
-  --color-accent: #a55a3c;
-  --color-accent-strong: #8c4a2f;
-  --color-accent-soft: #f3e6de;
-  --color-sage: #5b7661;
-  --color-sage-soft: #e4ebe3;
-  --color-sand: #9c7a3c;
-  --color-sand-soft: #f3ead8;
+  --color-paper: #f5f5f2;
+  --color-paper-deep: #ebebe7;
+  --color-card: #ffffff;
+  --color-ink: #0e1014;
+  --color-ink-soft: #40454f;
+  --color-muted: #747a86;
+  --color-line: #e3e4e8;
+  --color-line-strong: #cdd0d6;
+
+  --color-accent: #5b5bf6;
+  --color-accent-strong: #4543d6;
+  --color-accent-soft: #ededff;
+
+  /* Kept for older components: success and warning. */
+  --color-sage: #0a7d58;
+  --color-sage-soft: #d9f6ea;
+  --color-sand: #96590a;
+  --color-sand-soft: #fdf1d6;
+
+  --color-l0: #94a3b8;
+  --color-l0-soft: #eef1f5;
+  --color-l0-ink: #515c6b;
+  --color-l1: #f59e0b;
+  --color-l1-soft: #fdf1d6;
+  --color-l1-ink: #8a5206;
+  --color-l2: #0ea5e9;
+  --color-l2-soft: #def2fc;
+  --color-l2-ink: #07628e;
+  --color-l3: #10b981;
+  --color-l3-soft: #d9f6ea;
+  --color-l3-ink: #076b4b;
+  --color-bad: #e5484d;
+  --color-bad-soft: #fde9e9;
+  --color-bad-ink: #a8242a;
+
+  --color-room: #090a0e;
+  --color-room-2: #13151c;
+  --color-room-3: #1d2029;
+  --color-room-line: #2a2e3a;
+  --color-room-ink: #eef0f5;
+  --color-room-muted: #9097a6;
+
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-serif: var(--font-newsreader), Georgia, "Times New Roman", serif;
-  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --font-display: var(--font-bricolage), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  /* Older components ask for "serif" headings: they get the display face. */
+  --font-serif: var(--font-bricolage), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, monospace;
+
+  --shadow-card: 0 1px 2px rgb(14 16 20 / 0.04), 0 10px 30px -12px rgb(14 16 20 / 0.12);
+  --shadow-lift: 0 2px 4px rgb(14 16 20 / 0.06), 0 18px 40px -16px rgb(14 16 20 / 0.22);
+  --shadow-glow: 0 10px 30px -10px rgb(91 91 246 / 0.55);
 }
 
 html {
@@ -36,8 +69,14 @@ html {
 body {
   font-family: var(--font-sans);
   font-size: 16px;
-  line-height: 1.6;
+  line-height: 1.55;
   -webkit-font-smoothing: antialiased;
+  font-feature-settings: "cv11", "ss01";
+}
+
+h1, h2, h3 {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
 }
 
 ::selection {
@@ -47,7 +86,7 @@ body {
 :focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
-  border-radius: 6px;
+  border-radius: 8px;
 }
 
 details > summary {
@@ -58,22 +97,45 @@ details > summary::-webkit-details-marker {
   display: none;
 }
 
-@keyframes breathe {
-  0%, 100% { transform: scale(1); opacity: 0.9; }
-  50% { transform: scale(1.04); opacity: 1; }
-}
-@keyframes soft-pulse {
-  0%, 100% { opacity: 0.35; }
-  50% { opacity: 0.8; }
-}
-@keyframes fade-in {
-  from { opacity: 0; transform: translateY(4px); }
-  to { opacity: 1; transform: none; }
+/* The soft colour wash behind the page header. */
+.wash {
+  background:
+    radial-gradient(60rem 26rem at 12% -8%, rgb(91 91 246 / 0.14), transparent 60%),
+    radial-gradient(46rem 22rem at 92% -12%, rgb(16 185 129 / 0.12), transparent 60%),
+    radial-gradient(40rem 20rem at 55% -18%, rgb(14 165 233 / 0.1), transparent 60%);
 }
 
-.animate-breathe { animation: breathe 6s ease-in-out infinite; }
-.animate-soft-pulse { animation: soft-pulse 2.4s ease-in-out infinite; }
-.animate-fade-in { animation: fade-in 0.4s ease-out both; }
+.room-wash {
+  background:
+    radial-gradient(50rem 30rem at 50% 38%, rgb(91 91 246 / 0.16), transparent 62%),
+    var(--color-room);
+}
+
+@keyframes soft-pulse {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 0.9; }
+}
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes grow-x {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@keyframes grow-y {
+  from { transform: scaleY(0); }
+  to { transform: scaleY(1); }
+}
+
+.animate-soft-pulse { animation: soft-pulse 1.8s ease-in-out infinite; }
+.animate-fade-in { animation: fade-in 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.animate-spin-slow { animation: spin 0.9s linear infinite; }
+.animate-grow-x { transform-origin: left; animation: grow-x 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.animate-grow-y { transform-origin: bottom; animation: grow-y 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

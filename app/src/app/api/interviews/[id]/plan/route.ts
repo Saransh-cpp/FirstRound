@@ -1,8 +1,9 @@
+import { withUser } from "@/lib/accounts";
 import { ensurePlan } from "@/lib/interviews";
 
 export const maxDuration = 120;
 
-export async function POST(_req: Request, ctx: RouteContext<"/api/interviews/[id]/plan">) {
+export const POST = withUser(async (_req: Request, ctx: RouteContext<"/api/interviews/[id]/plan">) => {
   const { id } = await ctx.params;
   try {
     const iv = await ensurePlan(id);
@@ -10,4 +11,4 @@ export async function POST(_req: Request, ctx: RouteContext<"/api/interviews/[id
   } catch {
     return Response.json({ error: "Interview not found." }, { status: 404 });
   }
-}
+});

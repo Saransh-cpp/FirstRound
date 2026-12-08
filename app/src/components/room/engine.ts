@@ -7,6 +7,8 @@ export interface Engine {
   kind: "browser" | "livekit" | "text";
   phase: Phase;
   interviewerText: string;
+  /** The interviewer's voice could not be played: the room then shows their words, which it otherwise doesn't. */
+  unheard?: boolean;
   liveText: string;
   /** An answer typed while the interviewer had the floor; sent as soon as they finish. */
   queuedText: string;
@@ -34,6 +36,8 @@ export interface EngineOptions {
   /** Picks a stable natural voice per interviewer. */
   voiceKey: string;
   naturalVoice: boolean;
+  /** The server has a Google key: Google transcribes the microphone recording, and the browser's recognition stays off. */
+  cloudEars: boolean;
   rate: number;
   resuming: boolean;
   timed: boolean;
