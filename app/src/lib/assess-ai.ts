@@ -2,8 +2,8 @@ import { isOffline, structured, type Usage } from "./claude";
 import { companyFor } from "./companies";
 import { AssessGradeSchema, AssessJudgeSchema, AssessPlanSchema } from "./schemas";
 import { assessGraderSystem, assessJudgeInput, assessJudgeSystem, assessPlannerInput, assessPlannerSystem, cvSummary } from "./prompts";
-import { answersOf, BEHAVIOURAL_ELEMENTS, FAMILIES, GENERIC_FOLLOW_UP, PARTS, PROBES, scoreAssessment, scoreItem, SLOTS, THEMES, type GradedItem } from "./assess";
-import { ASSESS_SLOTS, type AssessItem, type AssessResult, type AssessSlot, type AssessState, type Interview, type JobFamily, type Persona, type Profile } from "./types";
+import { answersOf, ASSESS_MINUTES, BEHAVIOURAL_ELEMENTS, FAMILIES, GENERIC_FOLLOW_UP, PARTS, PROBES, scoreAssessment, scoreItem, SLOTS, THEMES, type GradedItem } from "./assess";
+import { PLAN_SLOTS, type AssessItem, type AssessResult, type AssessSlot, type AssessState, type Interview, type JobFamily, type Persona, type Profile } from "./types";
 
 /** The model calls of the assessment: the plan before it, the check after each answer, the grading after it. */
 
@@ -12,11 +12,9 @@ const addUsage = (a: Usage | null, b: Usage | null): Usage | null =>
 
 // ---------- The plan ----------
 
-const hintFor = (element: string) => `Can you say something about this: ${element.charAt(0).toLowerCase()}${element.slice(1)}?`;
-
-/** The item for a slot when the planner left it out, so there are always ten. */
+/** The item for a slot when the planner left it out, so the plan is always complete. */
 function standardItem(slot: AssessSlot, family: JobFamily, job: Interview["job"], theme?: string): Pick<AssessItem, "label" | "question" | "elements"> {
-  const withIds = (texts: string[]) => texts.map((text, i) => ({ id: `${slot}.${i + 1}`, text, hint: hintFor(text) }));
+  const withIds = (texts: string[]) => texts.map((text, i) => ({ id: `${slot}.${i + 1}`, text }));
   if (SLOTS[slot].part === 3) {
     const t = THEMES[theme ?? ""] ?? Object.values(THEMES)[Number(slot.slice(-1)) - 1];
     return { label: t.label, question: `Tell me about ${t.ask}.`, elements: withIds([...BEHAVIOURAL_ELEMENTS, t.extra]) };
@@ -28,6 +26,7 @@ function standardItem(slot: AssessSlot, family: JobFamily, job: Interview["job"]
     why_industry: "What do you find interesting about this industry right now?",
     approach: `Take one of the main tasks of this role. How would you tackle it in your first weeks?`,
     project: "Pick the project on your CV that is closest to this role. What was the hardest technical part?",
+    tradeoff: "Think of a task in this role that can be done in two ways, a quick one and a thorough one. Which would you choose, and what does it depend on?",
     exercise:
       family === "business"
         ? "Estimate how many cups of coffee are sold in Lausanne on a normal weekday. Talk me through how you get there."
@@ -40,8 +39,8 @@ function standardItem(slot: AssessSlot, family: JobFamily, job: Interview["job"]
 export async function generateAssessPlan(iv: Interview, persona: Persona, profile: Profile): Promise<{ opening: string; state: AssessState; usage: Usage | null }> {
   const first = profile.name.split(" ")[0] || profile.cv?.name || "";
   let family: JobFamily = "operations";
-  let opening = `Hello${first ? ` ${first}` : ""}, I'm ${persona.displayName}, ${persona.role}. This is an assessment in three parts, about 25 minutes: your motivation, a technical part with a short exercise, and a few past situations.`;
-  let written: { slot: AssessSlot; theme: string; question: string; elements: { text: string; hint: string }[] }[] = [];
+  let opening = `Hello${first ? ` ${first}` : ""}, I'm ${persona.displayName}, ${persona.role}. This is an assessment in three parts, about ${ASSESS_MINUTES} minutes: your motivation, a technical part with a short exercise, and a situation from your past.`;
+  let written: { slot: AssessSlot; theme: string; question: string; elements: { text: string }[] }[] = [];
   let usage: Usage | null = null;
 
   if (isOffline()) {
@@ -56,7 +55,7 @@ export async function generateAssessPlan(iv: Interview, persona: Persona, profil
   }
 
   const themesUsed = new Set<string>();
-  const items = ASSESS_SLOTS.map((slot): AssessItem => {
+  const items = PLAN_SLOTS.map((slot): AssessItem => {
     const def = SLOTS[slot];
     const w = written.find((x) => x.slot === slot);
     let theme = def.part === 3 && w && THEMES[w.theme] && !themesUsed.has(w.theme) ? w.theme : undefined;
@@ -66,7 +65,7 @@ export async function generateAssessPlan(iv: Interview, persona: Persona, profil
     const elements = (w?.elements ?? [])
       .filter((e) => e.text.trim())
       .slice(0, 7)
-      .map((e, i) => ({ id: `${slot}.${i + 1}`, text: e.text.trim(), hint: e.hint.trim() || hintFor(e.text.trim()) }));
+      .map((e, i) => ({ id: `${slot}.${i + 1}`, text: e.text.trim() }));
     // A written item is used when it is complete; otherwise the standard one for its slot.
     const ok = !!w?.question.trim() && elements.length >= 2;
     return {
@@ -121,7 +120,7 @@ export async function judgeAnswer(iv: Interview, item: AssessItem): Promise<{ ju
 
 // ---------- The grading afterwards ----------
 
-const GIVEN = { first: 0, after_follow_up: 1, after_hint: 2, never: -1 } as const;
+const GIVEN = { first: 0, after_follow_up: 1, never: -1 } as const;
 
 function itemBlock(iv: Interview, item: AssessItem) {
   const said = iv.turns

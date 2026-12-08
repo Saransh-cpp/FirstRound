@@ -1,17 +1,27 @@
 import { FORM_RULES, type AssessItem, type AssessItemResult, type AssessLevel, type AssessResult, type AssessSlot, type AssessState, type FormRule, type Interview, type JobFamily } from "./types";
 
 /**
- * The assessment's rules, in one place: the ten items, what each must contain, and how answers become a score.
+ * The assessment's rules, in one place: the items, what each must contain, when a follow-up is asked, and how
+ * answers become a score.
  * The numbers follow the team's criteria document and are proposals until they are calibrated on real interviews.
  */
 
-export const ASSESS_MINUTES = 25;
+export const ASSESS_MINUTES = 15;
+
+/**
+ * Follow-ups are rare (user's decision, 8 Dec 2026: the interview was too long). A part has this many at most,
+ * asked only where an answer left out something that matters (see nextMove in assess-brain.ts)…
+ */
+export const FOLLOW_UPS: Record<1 | 2 | 3, number> = { 1: 0, 2: 1, 3: 1 };
+/** …and, in any part, an answer of fewer words than this gets one "tell me a bit more", this many times per interview at most. */
+export const THIN_WORDS = 20;
+export const THIN_PROBES = 2;
 
 /** A question's score: this share is content (the expected elements), the rest is form (the rules for every answer). */
 export const CONTENT_SHARE = 0.6;
 /** The overall score: motivation, technical, behavioural. */
 export const PART_WEIGHT: Record<1 | 2 | 3, number> = { 1: 0.3, 2: 0.4, 3: 0.3 };
-/** Points for an element by the answer it came in: the first, after the open follow-up, after the pointed hint. */
+/** Points for an element by the answer it came in: the first, after the follow-up (and, before 8 Dec 2026, after a pointed hint). */
 export const RUNG_POINTS = [3, 2, 1] as const;
 
 export const PARTS: { part: 1 | 2 | 3; id: string; label: string }[] = [
@@ -40,7 +50,7 @@ export const RULES: Record<FormRule, { label: string; looksFor: string }> = {
 
 export const RUNG_LABEL = ["Unprompted", "After a follow-up", "After a hint"] as const;
 
-/** The ten items, in the order they are asked. `elements` are the templates the planner makes specific to the job and the CV. */
+/** What each slot asks (the order is PLAN_SLOTS). `elements` are the templates the planner makes specific to the job and the CV. */
 export const SLOTS: Record<AssessSlot, { part: 1 | 2 | 3; kind: "question" | "exercise"; label: string; ask: string; elements: string[] }> = {
   story: {
     part: 1,
@@ -74,21 +84,28 @@ export const SLOTS: Record<AssessSlot, { part: 1 | 2 | 3; kind: "question" | "ex
     part: 2,
     kind: "question",
     label: "How you would tackle it",
-    ask: "Take one real task from the ad and ask how they would tackle it.",
+    ask: "Medium difficulty. Take one real task from the ad and ask how they would tackle it.",
     elements: ["Clarifies the goal before solving", "Breaks the work into steps", "Names a method or tool and why", "States one risk or trade-off", "Says how they would check the result"],
   },
   project: {
     part: 2,
     kind: "question",
     label: "A project from your CV",
-    ask: "Pick the most relevant project or experience from the CV and ask about the technical side of it.",
+    ask: "The warm-up. Pick the most relevant project or experience from the CV and ask about the technical side of it.",
     elements: ["Their own contribution", "One technical decision and its reason", "A result with a number", "What they would do differently"],
+  },
+  tradeoff: {
+    part: 2,
+    kind: "question",
+    label: "A choice to make",
+    ask: "Medium difficulty. A realistic situation from this job where two methods, tools or options are possible; ask which one they would choose and why.",
+    elements: ["Says what the choice depends on", "Compares the two options on that", "Makes a clear choice", "Says when the other option would be the better one"],
   },
   exercise: {
     part: 2,
     kind: "exercise",
     label: "Exercise",
-    ask: "A small exercise for the job family, solvable aloud in 3 to 4 minutes with no screen. State the problem completely in at most four spoken sentences.",
+    ask: "The hardest one. A small exercise for the job family, solvable aloud in about two minutes with no screen. State the problem completely in at most three spoken sentences.",
     elements: ["Restates the problem", "States assumptions aloud", "Reasons step by step", "Reaches an answer or a clear next step", "Checks that the answer is plausible"],
   },
   behav_1: { part: 3, kind: "question", label: "Past situation 1", ask: "", elements: [] },
@@ -140,7 +157,7 @@ export function transitionTo(next: AssessItem, prev?: AssessItem) {
   if (next.kind === "exercise") return "Now a short exercise. There's no screen, so think out loud and talk me through it.";
   if (prev && next.part !== prev.part) {
     if (next.part === 2) return "Let's move on to the technical part.";
-    if (next.part === 3) return "For the last part, I'd like to hear about situations you've been in.";
+    if (next.part === 3) return "To finish, I'd like to hear about a situation you've been in.";
   }
   return "";
 }
@@ -151,8 +168,8 @@ export const ack = (n: number) => ACKS[n % ACKS.length];
 export const GENERIC_FOLLOW_UP = "Can you tell me a bit more about that?";
 
 /**
- * The open follow-up, word for word. The check after an answer only picks the direction, so the follow-up never
- * names what is missing (that is the hint's job, and it earns fewer points) and every candidate hears the same words.
+ * The follow-up, word for word. The check after an answer only picks the direction, so the follow-up never names
+ * what is missing and every candidate hears the same words.
  */
 export const PROBES = {
   example: { when: "the answer stays general and a concrete case, number or name is missing", say: "Can you give me a concrete example?" },
@@ -171,9 +188,9 @@ const round1 = (n: number) => Math.round(n * 10) / 10;
 const clamp3 = (n: number) => Math.max(0, Math.min(3, Math.round(Number(n) || 0)));
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
 
-/** The length rule, from how long the first answer lasted. The exercise is meant to take 3 to 4 minutes. */
+/** The length rule, from how long the first answer lasted. The exercise is meant to take about two minutes. */
 export function lengthScore(seconds: number, kind: AssessItem["kind"]) {
-  const [thin, low, high, long] = kind === "exercise" ? [45, 120, 270, 360] : [20, 45, 120, 180];
+  const [thin, low, high, long] = kind === "exercise" ? [30, 60, 180, 270] : [20, 45, 120, 180];
   if (seconds < thin || seconds > long) return 0;
   if (seconds >= low && seconds <= high) return 3;
   // Between the limits: 1 near the edge, 2 near the good range.
@@ -184,7 +201,7 @@ export function lengthScore(seconds: number, kind: AssessItem["kind"]) {
 export function lengthWhy(seconds: number, score: number, kind: AssessItem["kind"]) {
   const s = Math.round(seconds);
   const said = s >= 90 ? `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s` : `${s} seconds`;
-  const goal = kind === "exercise" ? "2 to 4 and a half minutes" : "45 to 120 seconds";
+  const goal = kind === "exercise" ? "1 to 3 minutes" : "45 to 120 seconds";
   if (score === 3) return `Your first answer lasted ${said}, which is in the range.`;
   return `Your first answer lasted ${said}. Aim for ${goal}.`;
 }

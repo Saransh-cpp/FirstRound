@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ASSESS_SLOTS, FIELD_IDS, JOB_FAMILIES, LEVELS } from "./types";
+import { FIELD_IDS, JOB_FAMILIES, LEVELS, PLAN_SLOTS } from "./types";
 
 // Structured-output schemas. Kept simple (no numeric bounds) so they work
 // with structured outputs; values are clamped in code.
@@ -136,16 +136,15 @@ export const AssessPlanSchema = z.object({
   family: z.enum(JOB_FAMILIES).describe("The job family of this ad"),
   opening: z
     .string()
-    .describe("First spoken lines: greeting with your name and role, then one sentence on the format (three parts, about 25 minutes). Asks no question and does not announce being an AI."),
+    .describe("First spoken lines: greeting with your name and role, then one sentence on the format (three parts, about 15 minutes). Asks no question and does not announce being an AI."),
   items: z.array(
     z.object({
-      slot: z.enum(ASSESS_SLOTS),
-      theme: z.string().describe("For behav_1 to behav_3: the theme id. Empty for the other slots."),
+      slot: z.enum(PLAN_SLOTS),
+      theme: z.string().describe("For behav_1: the theme id. Empty for the other slots."),
       question: z.string().describe("The question as the interviewer says it: one to three short spoken sentences"),
       elements: z.array(
         z.object({
           text: z.string().describe("What a good answer must contain, specific to this job and this CV, as one short clause"),
-          hint: z.string().describe("A pointed spoken question that names this element, for when it is still missing"),
         }),
       ),
     }),
@@ -173,7 +172,7 @@ export const AssessGradeSchema = z.object({
       elements: z.array(
         z.object({
           id: z.string(),
-          given: z.enum(["first", "after_follow_up", "after_hint", "never"]).describe("The first answer in which the candidate clearly said it"),
+          given: z.enum(["first", "after_follow_up", "never"]).describe("The first answer in which the candidate clearly said it"),
           quote: z.string().describe("Short exact quote from that answer, or empty for never"),
         }),
       ),

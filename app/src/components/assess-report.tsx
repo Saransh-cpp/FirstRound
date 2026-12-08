@@ -84,7 +84,7 @@ export function AssessReport({ iv, result: r, persona, earlier }: { iv: Intervie
           <p className="mt-1 text-[15px] text-ink-soft">
             {r.followUps + r.hints === 0
               ? "You needed no follow-up question."
-              : `The interviewer had to ask ${plural(r.followUps, "follow-up")}${r.hints ? ` and give ${plural(r.hints, "hint")}` : ""} to get complete answers. What you say unprompted counts most.`}
+              : `The interviewer asked ${plural(r.followUps, "follow-up")}${r.hints ? ` and gave ${plural(r.hints, "hint")}` : ""}. What you say unprompted counts most.`}
             {next && ` ${next.label} starts at ${next.from}.`}
           </p>
           {incomplete && (
@@ -219,8 +219,11 @@ export function AssessReport({ iv, result: r, persona, earlier }: { iv: Intervie
         </summary>
         <div className="space-y-3 border-t border-line px-5 py-4 text-[15px] text-ink-soft">
           <p>
-            Every question has a list of things a good answer contains, written before the interview. Each one earns {RUNG_POINTS[0]} points if you say it unprompted, {RUNG_POINTS[1]} after the
-            interviewer&apos;s open follow-up, {RUNG_POINTS[2]} after a pointed hint, and 0 if it never comes. Everyone gets the same follow-up and the same hint.
+            Every question has a list of things a good answer contains, written before the interview. Each one earns {RUNG_POINTS[0]} points if you say it unprompted, {RUNG_POINTS[1]} after a
+            follow-up{r.hints > 0 ? `, ${RUNG_POINTS[2]} after a pointed hint,` : ""} and 0 if it never comes.{" "}
+            {r.hints > 0
+              ? "Everyone gets the same follow-up and the same hint."
+              : "Follow-ups are rare: at most one in the technical part and one in the last part, and a “tell me a bit more” after an answer of only a few words. So what you leave out of your first answer mostly stays out."}
           </p>
           <p>
             A question&apos;s score is {pct(CONTENT_SHARE)} content (the average of those points) and {pct(1 - CONTENT_SHARE)} how you said it: six rules, each from 0 to 3, judged on your first answer.

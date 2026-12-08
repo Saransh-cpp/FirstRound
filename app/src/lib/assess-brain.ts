@@ -1,17 +1,17 @@
 import { getInterview, newId, readDB, updateInterview } from "./db";
 import type { Usage } from "./claude";
-import { ack, GENERIC_FOLLOW_UP, PARTS, transitionTo } from "./assess";
+import { ack, answersOf, FOLLOW_UPS, GENERIC_FOLLOW_UP, PARTS, THIN_PROBES, THIN_WORDS, transitionTo } from "./assess";
 import { judgeAnswer, type Judged } from "./assess-ai";
 import type { AssessItem, Interview } from "./types";
 
 /**
  * The assessment's side of the interview. Unlike a practice interview, the interviewer does not improvise:
- * every candidate gets the same ladder on every item, so two scores can be compared.
+ * every candidate gets the same questions and the same rule for follow-ups, so two scores can be compared.
  *
- *   1. the question;
- *   2. if an expected element is missing: one open follow-up;
- *   3. if one is still missing: one pointed hint that names it (two elements at most);
- *   4. then the next item, whatever the answer.
+ * Each item is its question and, rarely, one open follow-up; then the next item, whatever the answer. A
+ * follow-up is asked in two cases only (see followUpFor): the answer was a few words, or it left out something
+ * that matters in a part that still has a follow-up to give (FOLLOW_UPS: one in the technical part, one in the
+ * behavioural part, none on motivation). With eight items that is about ten questions. There are no hints.
  *
  * A model checks each answer against the item's expected elements (see judgeAnswer). That check only decides
  * the follow-ups. The score is graded after the interview, on the corrected transcript.
@@ -24,12 +24,33 @@ const say = (text: string): Reply => ({ stream: (async function* () { yield text
 const silent = (): Reply => ({ stream: (async function* () {})(), grading: null });
 
 const now = () => new Date().toISOString();
-const lowerFirst = (text: string) => (/^[A-Z][a-z' ]/.test(text) && !/^I\b/.test(text) ? text.charAt(0).toLowerCase() + text.slice(1) : text);
 const partId = (item?: AssessItem) => PARTS.find((p) => p.part === item?.part)?.id ?? "";
 
 function closing() {
   const first = readDB().profile.name.split(" ")[0];
   return `That was my last question. Thank you${first ? `, ${first}` : ""}. Your results will be ready in about a minute. Goodbye, and good luck.`;
+}
+
+/**
+ * The one follow-up an item can get, or none. Two cases:
+ *   - the answer was only a few words: "tell me a bit more", in any part, a few times per interview at most;
+ *   - something that matters is missing and the part still has a follow-up to give. In the technical part the
+ *     warm-up gets none, a middle question needs two elements missing, the last one needs one.
+ */
+function followUpFor(iv: Interview, item: AssessItem, judged: Judged): { say: string; thin?: true } | null {
+  const state = iv.assess!;
+  const missing = item.elements.filter((e) => !judged.covered.includes(e.id)).length;
+  if (state.step !== 0 || !missing) return null;
+  const asked = iv.turns.filter((t) => t.speaker === "interviewer" && t.rung === 1);
+  const words = answersOf(iv, item.id).reduce((n, t) => n + t.text.split(/\s+/).filter(Boolean).length, 0);
+  if (words < THIN_WORDS && asked.filter((t) => t.thin).length < THIN_PROBES) return { say: GENERIC_FOLLOW_UP, thin: true };
+  const inPart = state.items.filter((i) => i.part === item.part);
+  const used = asked.filter((t) => !t.thin && inPart.some((i) => i.id === t.item)).length;
+  if (used >= FOLLOW_UPS[item.part]) return null;
+  const first = inPart[0].id === item.id;
+  const last = inPart[inPart.length - 1].id === item.id;
+  const matters = inPart.length === 1 || (!first && (missing >= 2 || last));
+  return matters ? { say: judged.followUp || GENERIC_FOLLOW_UP } : null;
 }
 
 /** What the interviewer says next, and where that leaves the ladder. */
@@ -41,10 +62,8 @@ function nextMove(iv: Interview, item: AssessItem, judged: Judged) {
   }
   // The answer broke off (a pause taken for its end): no rung is used, and what comes next continues the same answer.
   if (judged.kind === "unfinished" && state.asides < 3) return { text: "Go on, take your time.", item, goOn: true as const };
-  const missing = item.elements.filter((e) => !judged.covered.includes(e.id));
-  if (missing.length && state.step === 0) return { text: `${acked} ${judged.followUp || GENERIC_FOLLOW_UP}`, item, rung: 1 };
-  // The hint names what is still missing: two elements at most, so it stays one spoken question.
-  if (missing.length && state.step === 1) return { text: [acked, missing[0].hint, missing[1] ? `And: ${lowerFirst(missing[1].hint)}` : ""].filter(Boolean).join(" "), item, rung: 2 };
+  const followUp = followUpFor(iv, item, judged);
+  if (followUp) return { text: `${acked} ${followUp.say}`, item, rung: 1, thin: followUp.thin };
   const next = state.items[state.itemIndex + 1];
   if (!next) return { text: closing(), done: true as const };
   return { text: [acked, transitionTo(next, item), next.question].filter(Boolean).join(" "), item: next, rung: 0, advance: true as const };
@@ -162,7 +181,7 @@ export async function assessReply(id: string, input: Input): Promise<Reply> {
       st.step = move.rung;
     }
     iv.stageIndex = Math.max(0, PARTS.findIndex((p) => p.part === move.item.part));
-    iv.turns.push({ id: newId("t"), speaker: "interviewer", text: move.text, at: now(), stage: partId(move.item), item: move.item.id, rung: move.rung });
+    iv.turns.push({ id: newId("t"), speaker: "interviewer", text: move.text, at: now(), stage: partId(move.item), item: move.item.id, rung: move.rung, ...("thin" in move && move.thin ? { thin: true } : {}) });
   });
   return say(move.text);
 }
