@@ -6,12 +6,12 @@ export function requireProfile(): Response | null {
   return Response.json({ error: "Create a profile first." }, { status: 401 });
 }
 
-/** Interviews need a profile with a CV and background. */
+/** Interviews need a profile with a CV. */
 export function requireInterviewReady(): Response | null {
   const db = readDB();
   if (!db.profile.onboarded) return Response.json({ error: "Create a profile first." }, { status: 401 });
   if (!profileReady(db)) {
-    return Response.json({ error: "Add your CV and background before starting an interview.", code: "profile_incomplete" }, { status: 409 });
+    return Response.json({ error: "Add your CV before starting an interview.", code: "profile_incomplete" }, { status: 409 });
   }
   return null;
 }

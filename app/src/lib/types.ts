@@ -250,6 +250,108 @@ export interface Turn {
   competency?: string;
   /** Interviewer turns only: the candidate cut in, and `text` is only the part that was heard. */
   interrupted?: boolean;
+  /**
+   * Candidate turns: `text` with likely speech-recognition errors fixed ("PFL" → "EPFL"). Written once, when the
+   * interview ends, for the grading and the feedback. The interviewer's questions were based on `text`.
+   */
+  corrected?: string;
+  /** Assessment interviews: the item this turn belongs to. */
+  item?: string;
+  /**
+   * Assessment interviews: where the turn stands on the follow-up ladder. Interviewer: 0 the question, 1 the open
+   * follow-up, 2 the pointed hint. Candidate: the answer to that turn.
+   */
+  rung?: number;
+  /** Assessment interviews: not an answer ("can you repeat that?") or the interviewer's reply to it. Off the ladder. */
+  aside?: boolean;
+  /** Assessment interviews: this follow-up was asked because the answer was only a few words ("tell me a bit more"). */
+  thin?: boolean;
+}
+
+// ---------- The assessment: a first interview scored against criteria fixed before it starts ----------
+
+/** Every slot an assessment has ever had: stored interviews keep theirs. */
+export const ASSESS_SLOTS = ["story", "why_job", "why_company", "why_industry", "approach", "project", "tradeoff", "exercise", "behav_1", "behav_2", "behav_3"] as const;
+export type AssessSlot = (typeof ASSESS_SLOTS)[number];
+/**
+ * The slots of an assessment planned today, in the order they are asked: three on motivation, four technical
+ * (from a warm-up to the hardest), one behavioural. With the follow-ups (see FOLLOW_UPS in assess.ts) that is
+ * about ten questions. Until 8 Dec 2026 there were ten items with up to two follow-ups each, which was too long.
+ */
+export const PLAN_SLOTS = ["story", "why_job", "why_company", "project", "approach", "tradeoff", "exercise", "behav_1"] as const satisfies readonly AssessSlot[];
+
+export const JOB_FAMILIES = ["software", "business", "research", "sales", "operations"] as const;
+export type JobFamily = (typeof JOB_FAMILIES)[number];
+
+export const FORM_RULES = ["answers", "structure", "specific", "length", "linked", "consistent"] as const;
+export type FormRule = (typeof FORM_RULES)[number];
+
+/** Something a good answer must contain, written before the question is asked. */
+export interface AssessElement {
+  id: string;
+  text: string;
+  /** Assessments planned before 8 Dec 2026 only: the pointed question that named this element. */
+  hint?: string;
+}
+
+export interface AssessItem {
+  id: string;
+  slot: AssessSlot;
+  part: 1 | 2 | 3;
+  kind: "question" | "exercise";
+  label: string;
+  question: string;
+  elements: AssessElement[];
+}
+
+export interface AssessItemResult {
+  itemId: string;
+  /** rung: at which answer the element came (0 the first, 1 after the follow-up, 2 after the hint, -1 never). */
+  elements: { id: string; rung: number; score: number; quote: string }[];
+  /** A rule that does not apply to this item (the job link in the exercise) is left out. */
+  form: Partial<Record<FormRule, { score: number; quote: string; why: string }>>;
+  followUp: boolean;
+  hint: boolean;
+  /** How long the first answer lasted. */
+  seconds: number | null;
+  /** 0 to 3. */
+  content: number;
+  /** 0 to 3. */
+  formAvg: number;
+  /** 0 to 100. */
+  score: number;
+}
+
+export type AssessLevel = "not_ready" | "getting_there" | "ready" | "strong";
+
+export interface AssessResult {
+  /** 0 to 100. */
+  overall: number;
+  level: AssessLevel;
+  parts: { part: 1 | 2 | 3; score: number | null; summary: string }[];
+  items: AssessItemResult[];
+  /** Items the candidate answered, out of those planned. */
+  answered: number;
+  planned: number;
+  followUps: number;
+  hints: number;
+  weakest: { rule: FormRule; avg: number; itemId: string; quote: string; why: string }[];
+}
+
+export interface AssessState {
+  family: JobFamily;
+  items: AssessItem[];
+  /** The item being asked; items.length once the interview is over. */
+  itemIndex: number;
+  /** Follow-ups already asked on this item: 0 or 1 (2 in assessments from before 8 Dec 2026, which also gave a hint). */
+  step: number;
+  /** Times the candidate asked to repeat or for a moment on this item. */
+  asides: number;
+  /** What the live check found so far, per item. It only decides the follow-ups; the score is graded afterwards. */
+  live: Record<string, string[]>;
+  /** Where the ladder stood before the last answer was judged, so that answer can be taken up again if the candidate speaks on. */
+  undo?: { turnId: string; itemIndex: number; step: number; asides: number; covered?: string[] };
+  result?: AssessResult;
 }
 
 export interface Assessment {
@@ -308,6 +410,9 @@ export interface Interview {
   /** The round of the hiring process this interview simulates. */
   round?: InterviewRound;
   status: InterviewStatus;
+  /** "assessment": the scored first interview (see AssessState). Absent: a practice interview. */
+  kind?: "assessment";
+  assess?: AssessState;
   plan?: InterviewPlan;
   planError?: string;
   turns: Turn[];
@@ -321,6 +426,8 @@ export interface Interview {
   endedAt?: string;
   report?: Report;
   reportError?: string;
+  /** The speech-recognition fixes made for the feedback (see corrections.ts). Empty once checked with none found. */
+  corrections?: { turnId: string; from: string; to: string }[];
   models: { interviewer: string; grader: string; planner: string; coach: string };
   loopId?: string;
   roundIndex?: number;

@@ -1,9 +1,10 @@
+import { withUser } from "@/lib/accounts";
 import { parseCv } from "@/lib/ai";
 import { updateDB } from "@/lib/db";
 
 export const maxDuration = 60;
 
-export async function POST(req: Request) {
+export const POST = withUser(async (req: Request) => {
   let text = "";
   let pdfBase64: string | undefined;
   const type = req.headers.get("content-type") ?? "";
@@ -33,4 +34,4 @@ export async function POST(req: Request) {
     console.error(err);
     return Response.json({ error: "We couldn't read that CV. You can paste the text instead." }, { status: 500 });
   }
-}
+});

@@ -4,6 +4,7 @@ import { isOffline, prewarmTurn, streamTurn, type Usage } from "./claude";
 import { interviewerSystem } from "./prompts";
 import { assessAnswer, companyFor } from "./ai";
 import { mockInterviewerReply } from "./mock";
+import { assessReply } from "./assess-brain";
 import type { Assessment, Interview } from "./types";
 
 /**
@@ -216,10 +217,12 @@ export async function gradeTurn(id: string, turnId: string) {
  */
 export async function replyStream(
   id: string,
-  input: { text: string; clientTurnId?: string; durationMs?: number; code?: string; timeUp?: boolean; heard?: string },
+  input: { text: string; clientTurnId?: string; durationMs?: number; code?: string; timeUp?: boolean; heard?: string; continues?: boolean },
 ): Promise<{ stream: AsyncGenerator<string>; grading: Promise<void> | null }> {
   const before = getInterview(id);
   if (!before?.plan) throw new Error("Interview is not ready");
+  // An assessment follows its own fixed ladder of questions.
+  if (before.assess) return assessReply(id, input);
 
   // Timed interview ran out: record any partial answer, then the interviewer wraps up.
   if (input.timeUp) {

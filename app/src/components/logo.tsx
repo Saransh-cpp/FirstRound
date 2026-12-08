@@ -1,9 +1,11 @@
 import Link from "next/link";
 
-export function Logo({ href = "/" }: { href?: string }) {
+/** The mark is a speech bubble's corner: a rounded square with one sharp corner. */
+export function Logo({ href = "/", light }: { href?: string; light?: boolean }) {
   return (
-    <Link href={href} className="font-serif text-[22px] tracking-tight text-ink">
-      first<span className="italic text-accent">round</span>
+    <Link href={href} className={`inline-flex items-center gap-2 font-display text-[19px] font-semibold tracking-tight ${light ? "text-room-ink" : "text-ink"}`}>
+      <span aria-hidden className="h-[18px] w-[18px] rounded-[6px] rounded-bl-[1px] bg-accent shadow-glow" />
+      firstround
     </Link>
   );
 }

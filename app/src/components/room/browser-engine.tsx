@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Engine, EngineOptions, Phase } from "./engine";
+import { Ears, type MicStats } from "./cloud-ears";
 import { estimate, naturalState, naturalSupported, naturalVoiceFor, speedRatio, synthesize } from "./natural-voice";
 import { endsSentence, FIRST_PART, nextBreak, nextTarget, pauseAfter, waitBefore, type Part } from "./voice-plan";
 
@@ -28,8 +29,8 @@ const noopSubscribe = () => () => {};
 /** Why the browser can't listen, in plain words. Safari, for one, only offers speech-to-text and the microphone on https pages. */
 export function noSpeechNotice() {
   return window.isSecureContext
-    ? "This browser can't turn speech into text, so you'll type your answers. The interviewer will still speak. Chrome, Edge and Safari can."
-    : "Your browser only allows the microphone on a secure (https) connection, so you'll type your answers. The interviewer will still speak.";
+    ? "This browser can't listen to you. Open Firstround in Chrome, Edge or Safari."
+    : "Your browser only allows the microphone on a secure (https) connection or on localhost.";
 }
 
 let audioCtx: AudioContext | null = null;
@@ -111,8 +112,103 @@ export function questionPart(text: string) {
   return sentences.slice(setup && !FILLER.test(setup) ? q - 1 : q, last + 1).join(" ");
 }
 
-/** Wait this long after the last word before treating the answer as finished. Patient on purpose. */
-const SILENCE_MS = 2400;
+/**
+ * Say one line with the interviewer's voice, outside an interview (the sound check).
+ * Resolves false when nothing could be played, e.g. the browser blocked audio.
+ */
+export async function sayLine(
+  text: string,
+  o: { language: string; voiceHint: "female" | "male"; voiceKey: string; rate: number; natural: boolean },
+): Promise<boolean> {
+  stopNatural();
+  window.speechSynthesis?.cancel();
+  const turn = turnId;
+  if (o.natural && naturalState().status === "ready") {
+    try {
+      const ctx = (audioCtx ??= new AudioContext());
+      await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 800))]);
+      if (ctx.state === "running") {
+        const a = await synthesize(forSpeech(text), naturalVoiceFor(o.voiceKey, o.voiceHint), o.rate, 0.2, () => turn !== turnId);
+        if (turn !== turnId) return false;
+        if (a) {
+          await playSamples(a.samples, a.rate, turn);
+          return true;
+        }
+      }
+    } catch {}
+  }
+  const synth = window.speechSynthesis;
+  if (!synth) return false;
+  synth.getVoices();
+  return new Promise<boolean>((resolve) => {
+    const u = new SpeechSynthesisUtterance(text);
+    const v = pickVoice(o.language, o.voiceHint);
+    if (v) u.voice = v;
+    u.lang = o.language;
+    u.rate = o.rate;
+    let started = false;
+    let settled = false;
+    const done = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      resolve(ok);
+    };
+    u.onstart = () => (started = true);
+    u.onend = () => done(started);
+    u.onerror = () => done(false);
+    synth.speak(u);
+    // Some browsers never report the end of a sentence.
+    setTimeout(() => done(started), 2500 + text.split(/\s+/).length * 450);
+  });
+}
+
+/** Stop a line started with sayLine. */
+export function stopLine() {
+  stopNatural();
+  window.speechSynthesis?.cancel();
+}
+
+/** Where the browser's own recognition listens: wait this long after the last word before treating the answer as finished. */
+const SILENCE_MS = 4500;
+
+// With Google's transcription the silence is measured on the microphone itself, with no recognition delay to allow for.
+/** After a cut-in that has brought no words yet, it is settled quickly whether it was one: after this much silence… */
+const QUIET_END_MS = 1800;
+/** …or this much, when the last words leave a sentence open ("and", "because", "um"). */
+const QUIET_OPEN_MS = 3200;
+/**
+ * How much silence ends an answer. People stop for two to four seconds in the middle of an answer to think, and a
+ * silence taken for the end cuts them off (until 8 Dec 2026 practice interviews ended an answer after 1.8 seconds).
+ * So the wait is long, and longest while the answer is still short; `open` is for last words that leave a sentence
+ * open. "Done answering" ends the answer at once.
+ */
+function quietLimits(spokenMs: number) {
+  const end = spokenMs < 20_000 ? 4500 : spokenMs < 45_000 ? 3800 : 3000;
+  return { end, open: end + 1500 };
+}
+const OPEN_END = /\b(and|but|or|so|because|that|which|then|also|like|with|to|of|for|the|a|an|my|our|is|was|were|um+|uh+|er+|hmm+|well)[.,…]*$/i;
+/** A cut-in counts as an answer to the interviewer's line, not as more of the previous answer, once this share of the line was heard. */
+const HEARD_OUT = 0.85;
+const BACKCHANNEL = /^(?:(?:ok(?:ay)?|yes|yeah|yep|mm+|mhm+|uh[- ]?huh|right|sure|thanks|thank you|sorry|hmm+|um+|uh+|oh)[\s.,!?…]*){1,3}$/i;
+const wordsOf = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}\s']/gu, " ").split(/\s+/).filter(Boolean);
+/** After a cut-in: words that are no answer. A "mm-hm", or the interviewer's own voice picked up by the microphone. */
+function noRealSpeech(text: string, line: string) {
+  if (!text.trim() || BACKCHANNEL.test(text.trim())) return true;
+  const said = wordsOf(text);
+  if (said.length < 3) return false;
+  const theirs = new Set(wordsOf(line));
+  return said.filter((w) => theirs.has(w)).length / said.length >= 0.8;
+}
+/** How long past the end to wait for the last words, and for Google's check of the silence, to come back. */
+const QUIET_TEXT_WAIT_MS = 2500;
+/** A silence is checked for words this long before it would end the answer, and never before this much silence… */
+const PROBE_LEAD_MS = 1000;
+const PROBE_MIN_MS = 1300;
+/** …and again every so many seconds for as long as it lasts: soft speech may begin in it at any moment. */
+const PROBE_AGAIN_S = 2.5;
+/** After this long without a sound, remind the candidate that we are listening. */
+const NO_SOUND_HINT_MS = 25_000;
+const NO_SOUND_HINT = "Take your time. If you've been speaking, we aren't picking it up: check which microphone your browser uses.";
 
 // Voice names by gender across macOS/iOS (Siri and Premium voices), Edge (Natural voices) and Chrome (Google voices).
 const FEMALE = ["Ava", "Zoe", "Allison", "Susan", "Samantha", "Karen", "Moira", "Tessa", "Serena", "Fiona", "Victoria", "Kate", "Aria", "Jenny", "Sonia", "Libby", "Michelle", "Emma", "Google UK English Female", "Google US English", "Amélie", "Anna"];
@@ -138,14 +234,18 @@ function pickVoice(lang: string, hint: "female" | "male") {
 }
 
 /**
- * Browser voice engine: Web Speech API for listening, speechSynthesis for the
- * interviewer's voice, and the /reply stream for the interview itself.
+ * Browser voice engine: the /reply stream for the interview itself, with the listening and the voice around it.
+ * With a Google key on the server, listening is the microphone recording transcribed by Google (cloud-ears.ts)
+ * and the browser's speech recognition is never started. Without a key, the Web Speech API listens and
+ * speechSynthesis or the on-device voice speaks.
  * Used when LiveKit isn't configured. Text mode uses it with voice off.
  */
 export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; voice: boolean; children: (e: Engine) => ReactNode }) {
   const [phase, setPhaseState] = useState<Phase>("intro");
   const [interviewerText, setInterviewerText] = useState(opts.lastInterviewerText);
   const [liveText, setLiveText] = useState("");
+  // The room shows no captions. When a reply could not be played, its text is the only way to follow.
+  const [unheard, setUnheard] = useState(false);
   const [notice, setNotice] = useState<string | undefined>();
   // A gentle hint after a long silence, cleared as soon as we hear the candidate.
   const [hint, setHint] = useState<string | undefined>();
@@ -186,6 +286,35 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
   // When the candidate cuts in: what they had heard of the interviewer's reply, sent with their answer.
   const heardBeforeCut = useRef<string | undefined>(undefined);
   const micStream = useRef<MediaStream | null>(null);
+  // With a Google key: listens to each answer and has Google transcribe it. The browser's recognition is then not used.
+  const ears = useRef<Ears | null>(null);
+  const transcribing = useRef(false);
+  const earFails = useRef(0);
+  // The microphone is never switched off. After an answer ends the recorder starts again at once and goes on while
+  // we wait for the reply and while the interviewer speaks ("overhearing"). If the candidate speaks again, the
+  // interviewer stops, and what they add joins the answer they were giving (see bargeIn).
+  const overhearing = useRef(false);
+  // Set when the candidate spoke again while their last words were still being turned into text.
+  const resumed = useRef(false);
+  // Set when the candidate cut in on a reply that was on its way or being spoken.
+  const barged = useRef(false);
+  // The answer in progress when the candidate spoke on. `text`: words not sent yet. `continues`: the server already
+  // has the beginning and has replied to it, so the rest goes as a continuation and that reply is taken back.
+  const carry = useRef<{ text: string; dur: number; continues: boolean; spokenMs: number } | null>(null);
+  // How long the answer that was last sent lasted, pieces included.
+  const sentMs = useRef(0);
+  // The interviewer's current reply in full, to measure how much of it was heard and to say it again after a false alarm.
+  const reply = useRef({ text: "", done: false });
+  const cutHeard = useRef("");
+  // Cut-ins that turned out to hold no words. After two, cutting in is switched off for this interview: the speakers
+  // are probably leaking into the microphone, and the interviewer must not keep stopping for their own voice.
+  const falseAlarms = useRef(0);
+  const overhearOff = useRef(false);
+  // How many times the current silence has been checked for words.
+  const probed = useRef(0);
+  // The microphone's numbers for the answer being sent, for the server's log (see MicStats).
+  const micStats = useRef<MicStats | undefined>(undefined);
+  const listenSince = useRef(0);
   // Chosen when the interview starts, so the interviewer keeps one voice throughout.
   const natural = useRef(false);
   const optsRef = useRef(opts);
@@ -205,7 +334,14 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
     // null: not known yet (server render and hydration); undefined: this browser can't listen.
     () => null,
   );
-  const canListen = voice && !!SRClass;
+  // With Google's transcription all the browser has to offer is the microphone.
+  const micOk = useSyncExternalStore(
+    noopSubscribe,
+    () => window.isSecureContext && !!navigator.mediaDevices?.getUserMedia,
+    () => null,
+  );
+  const canListen = voice && (opts.cloudEars ? !!micOk || !!SRClass : !!SRClass);
+  const cantListen = opts.cloudEars ? micOk === false && !SRClass : SRClass === undefined;
 
   const setPhase = useCallback((p: Phase) => {
     phaseRef.current = p;
@@ -263,6 +399,7 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
       // A new turn: stop the previous one, and clear anything stuck in the browser's speech queue (Chrome can wedge after a long wait).
       stopNatural();
       const turn = turnId;
+      if (!replay) reply.current = { text: "", done: false };
       let chain = Promise.resolve();
       const naturalId = naturalVoiceFor(optsRef.current.voiceKey, optsRef.current.voiceHint);
       // "Speaking", and the caption, start with the first sound, not when the text arrives: until then the reply
@@ -271,6 +408,7 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
       const nowAudible = () => {
         if (audible || turn !== turnId) return;
         audible = true;
+        setUnheard(false);
         setPhase("speaking");
         setInterviewerText(full);
       };
@@ -378,6 +516,7 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
       let check: ReturnType<typeof setTimeout> | undefined;
       const interrupted = new Promise<void>((r) => {
         cut.current = () => {
+          if (!cutOff) cutHeard.current = heardSoFar();
           // The server saves the whole reply; tell it how much was actually heard. "Repeat" should say only that, too.
           if (!replay && !cutOff) {
             heardBeforeCut.current = heardSoFar();
@@ -427,6 +566,7 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
         const chunk = dec.decode(value, { stream: true });
         full += chunk;
         buffer += chunk;
+        if (!replay) reply.current.text = full;
         if (!voice || audible || silent) setInterviewerText(full);
         if (useNatural) planParts(false);
         else {
@@ -439,6 +579,7 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
         }
       }
       streamDone = true;
+      if (!replay) reply.current = { text: full.trim(), done: true };
       if (useNatural) planParts(true);
       else sayBrowser(buffer);
       if (silent) resolve();
@@ -464,8 +605,11 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
       clearTimeout(check);
       clearInterval(poll);
       cut.current = null;
-      // Nothing was heard (no voice, or it never started): show the reply as text.
-      if (!audible) setInterviewerText(full);
+      // Nothing was heard (no voice, or it never started): show the reply as text. Not when the candidate cut it off.
+      if (!audible && !cutOff) {
+        setInterviewerText(full);
+        if (voice && full.trim()) setUnheard(true);
+      }
     },
     [voice, setPhase, remember],
   );
@@ -502,15 +646,15 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
         listening.current = false;
         setNotice(msg);
       };
-      if (e.error === "not-allowed") stop("Microphone access is blocked. You can allow it in your browser's settings for this site, or type your answers below.");
+      if (e.error === "not-allowed") stop("Microphone access is blocked. Allow it in your browser's settings for this site, then reload the page.");
       else if (e.error === "service-not-allowed")
-        stop("Speech-to-text is turned off on this device. In Safari it needs Siri or Dictation to be on in your system settings. You can type your answers below.");
-      else if (e.error === "audio-capture") stop("We can't find a microphone. Check that one is connected and chosen in your browser, or type your answers below.");
+        stop("Speech-to-text is turned off on this device. In Safari it needs Siri or Dictation to be on in your system settings.");
+      else if (e.error === "audio-capture") stop("We can't find a microphone. Check that one is connected and chosen in your browser.");
       else if (e.error === "network")
-        stop("Speech-to-text can't reach its service, so you'll type your answers below. Check your connection; some browsers, like Brave, don't offer it.");
-      else if (e.error === "language-not-supported") stop("Speech-to-text doesn't support this interview language in your browser. You can type your answers below.");
+        stop("Speech-to-text can't reach its service. Check your connection; some browsers, like Brave, don't offer it. Chrome does.");
+      else if (e.error === "language-not-supported") stop("Speech-to-text doesn't support this interview language in your browser.");
       else if (e.error === "no-speech" && ++silentRounds.current >= 3)
-        setHint("Take your time. If you've been speaking, we aren't picking it up: check which microphone your browser uses, or type your answer.");
+        setHint("Take your time. If you've been speaking, we aren't picking it up: check which microphone your browser uses.");
     };
     recRef.current = rec;
     return rec;
@@ -530,16 +674,82 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
       return;
     }
     listening.current = true;
+    listenSince.current = Date.now();
+    carry.current = null;
+    resumed.current = false;
+    // Already recording since the last answer ended: carry on, so a word begun a moment ago isn't clipped.
+    if (overhearing.current) overhearing.current = false;
+    else ears.current?.begin();
+    ears.current?.guard(false);
+    ears.current?.hold(paused.current);
     setPhase(paused.current ? "paused" : "listening");
-    if (!paused.current) {
+    // The browser's recognition only runs when Google's isn't there.
+    if (!paused.current && !ears.current) {
       try {
         ensureRec()?.start();
       } catch {}
     }
   }, [canListen, ensureRec, setPhase]);
 
+  /**
+   * The candidate spoke while we waited for the reply or while the interviewer was talking. The interviewer stops and
+   * the candidate has the floor. Unless they had heard the reply out, what they say now continues their previous
+   * answer: it is sent as a continuation, and the server takes its reply back, so no question is skipped.
+   */
+  const bargeIn = useCallback(() => {
+    const rec = ears.current;
+    if (!rec || !overhearing.current) return;
+    overhearing.current = false;
+    rec.guard(false);
+    setHint(undefined);
+    // Their last words are still being turned into text: the pieces are joined when that text arrives (see submitNow).
+    if (transcribing.current) {
+      resumed.current = true;
+      return;
+    }
+    if (!busy.current) return;
+    const wasSpeaking = phaseRef.current === "speaking";
+    barged.current = true;
+    cutHeard.current = "";
+    cut.current?.();
+    const r = reply.current;
+    if (wasSpeaking && r.done && r.text.length > 0 && cutHeard.current.length >= r.text.length * HEARD_OUT) {
+      // They heard the reply out and began to answer it: an answer like any other.
+      heardBeforeCut.current = undefined;
+      carry.current = null;
+    } else {
+      carry.current = { text: "", dur: 0, continues: true, spokenMs: sentMs.current };
+    }
+    listening.current = true;
+    listenSince.current = Date.now();
+    setLiveText("");
+    setPhase("listening");
+  }, [setPhase]);
+
+  /** Google's listener heard speech start, or returned more words. */
+  const onEars = useCallback(() => {
+    const rec = ears.current;
+    if (rec && overhearing.current) {
+      if (rec.status().spoke) bargeIn();
+      return;
+    }
+    if (!rec || !listening.current) return;
+    const h = rec.status();
+    if (h.spoke) {
+      setHint(undefined);
+      speechStart.current = h.firstAt;
+      lastActivity.current = h.lastAt;
+    }
+    finalText.current = h.text;
+    // "…" stands for speech that isn't text yet.
+    setLiveText(h.pending || (h.spoke && !h.text) ? `${h.text} …`.trim() : h.text);
+  }, [bargeIn]);
+
   const stopListening = useCallback(() => {
     listening.current = false;
+    overhearing.current = false;
+    ears.current?.guard(false);
+    ears.current?.cancel();
     try {
       recRef.current?.stop();
     } catch {}
@@ -558,10 +768,19 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
 
   const send = useCallback(
     /** `delivered` learns whether the answer reached the server, so a typed answer can go back in the box if not. */
-    async (text: string, durationMs?: number, timeUp?: boolean, delivered?: (ok: boolean) => void): Promise<void> => {
+    async (text: string, durationMs?: number, timeUp?: boolean, delivered?: (ok: boolean) => void, continues?: boolean): Promise<void> => {
       if (busy.current || ended.current) return delivered?.(false);
       busy.current = true;
-      stopListening();
+      barged.current = false;
+      sentMs.current = (continues ? sentMs.current : 0) + (durationMs ?? 0);
+      const rec = ears.current;
+      if (rec && voice && !overhearOff.current && !timeUp) {
+        // The microphone stays on (see `overhearing`).
+        listening.current = false;
+        if (!overhearing.current) rec.begin();
+        overhearing.current = true;
+        rec.guard(true);
+      } else stopListening();
       setPhase("thinking");
       setLiveText(text);
       setHint(undefined);
@@ -572,27 +791,46 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
       try {
         res = await fetch(`/api/interviews/${optsRef.current.id}/reply`, {
           method: "POST",
-          body: JSON.stringify({ text, clientTurnId: crypto.randomUUID(), durationMs, code: optsRef.current.getCode(), timeUp, heard }),
+          body: JSON.stringify({ text, clientTurnId: crypto.randomUUID(), durationMs, code: optsRef.current.getCode(), timeUp, heard, continues, mic: micStats.current }),
         });
       } catch {}
       if (!res?.ok) {
         // Never read an error page aloud. Keep what was heard before a cut-in for the retry.
         heardBeforeCut.current = heard;
         delivered?.(false);
-        setLiveText("");
-        setSendError("Your answer didn't reach us. Check your connection and send it again.");
+        if (barged.current) {
+          // The candidate is speaking again: these words go out with the rest of the answer.
+          carry.current = { text, dur: durationMs ?? 0, continues: !!continues, spokenMs: sentMs.current };
+        } else {
+          setLiveText("");
+          setSendError("Your answer didn't reach us. Check your connection, then say it again.");
+        }
       } else {
         delivered?.(true);
         try {
-          await speakStream(res);
+          // Cut in on before the first word: the reply is read to its end (the server saves it then), never spoken.
+          if (barged.current) reply.current = { text: (await res.text()).trim(), done: true };
+          else await speakStream(res);
         } catch {
-          setSendError("The connection dropped while the interviewer was replying. Your answer is saved; you can ask them to repeat.");
+          if (!barged.current) setSendError("The connection dropped while the interviewer was replying. Your answer is saved; you can ask them to repeat.");
         }
       }
       busy.current = false;
+      if (barged.current) {
+        barged.current = false;
+        // The candidate has the floor. If they are adding to their answer, the reply is taken back when they finish.
+        if (carry.current) return;
+        if (await optsRef.current.afterReply()) {
+          ended.current = true;
+          stopListening();
+          setPhase("ended");
+        }
+        return;
+      }
       const done = await optsRef.current.afterReply();
       if (done) {
         ended.current = true;
+        stopListening();
         setPhase("ended");
       } else if (pendingTimeUp.current) {
         pendingTimeUp.current = false;
@@ -603,24 +841,160 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
         startListening();
       }
     },
-    [speakStream, startListening, stopListening, setPhase, takeQueued],
+    [speakStream, startListening, stopListening, setPhase, takeQueued, voice],
   );
 
+  /**
+   * A cut-in that held no words of the candidate's: say the reply again from the start, as if nothing had happened.
+   * The server has not been told anything, so the interview is where that reply left it.
+   */
+  const falseAlarm = useCallback(async () => {
+    carry.current = null;
+    // The reply is about to be heard in full after all.
+    heardBeforeCut.current = undefined;
+    if (++falseAlarms.current >= 2) overhearOff.current = true;
+    busy.current = true;
+    barged.current = false;
+    const rec = ears.current;
+    if (rec && !overhearOff.current) {
+      listening.current = false;
+      if (!overhearing.current) rec.begin();
+      overhearing.current = true;
+      rec.guard(true);
+    } else stopListening();
+    const line = reply.current.text;
+    try {
+      if (line) await speakStream(new Response(line), true);
+    } catch {}
+    busy.current = false;
+    if (barged.current) {
+      barged.current = false;
+      if (carry.current) return;
+    } else if (line) remember(line);
+    if (await optsRef.current.afterReply()) {
+      ended.current = true;
+      stopListening();
+      setPhase("ended");
+    } else if (!listening.current) startListening();
+  }, [speakStream, startListening, stopListening, setPhase, remember]);
+  const falseAlarmRef = useRef(falseAlarm);
+  useEffect(() => {
+    falseAlarmRef.current = falseAlarm;
+  }, [falseAlarm]);
+
   const submitNow = useCallback(() => {
+    if (transcribing.current) return;
+    const rec = ears.current;
+    if (rec && !busy.current && listening.current) {
+      const h = rec.status();
+      const prev = carry.current;
+      if (!h.spoke && !prev) return;
+      const dur = (prev?.dur ?? 0) + (h.firstAt ? Math.max(0, h.lastAt - h.firstAt) : 0);
+      // The last words are usually at Google already; wait for them, then send the whole answer.
+      transcribing.current = true;
+      listening.current = false;
+      resumed.current = false;
+      setPhase("thinking");
+      setLiveText(h.text || "…");
+      micStats.current = rec.stats();
+      const finished = rec.finish();
+      // The recorder starts again at once, so nothing said from here on is lost.
+      if (!overhearOff.current) {
+        rec.begin();
+        rec.guard(true);
+        overhearing.current = true;
+      }
+      void finished.then((r) => {
+        transcribing.current = false;
+        if (ended.current || busy.current) return;
+        const wentOn = resumed.current;
+        resumed.current = false;
+        const keepListening = () => {
+          listening.current = true;
+          listenSince.current = Date.now();
+          setLiveText("");
+          setPhase("listening");
+        };
+        if (!("text" in r)) {
+          // Google refused or didn't answer twice in a row: use the browser's recognition, if it has one, for the rest.
+          if (++earFails.current >= 2 && SRClass) {
+            rec.close();
+            ears.current = null;
+            overhearing.current = false;
+          }
+          setSendError("We couldn't turn that answer into text. Please say it again.");
+          return wentOn && ears.current ? keepListening() : startListening();
+        }
+        earFails.current = 0;
+        const text = [prev?.text, r.text].filter(Boolean).join(" ");
+        // They went on speaking while this was turned into text: keep it, and wait for the rest.
+        if (wentOn) {
+          carry.current = { text, dur, continues: !!prev?.continues, spokenMs: (prev?.spokenMs ?? 0) + dur - (prev?.dur ?? 0) };
+          return keepListening();
+        }
+        carry.current = null;
+        // They cut in, but with no words of their own (a cough, a "mm-hm", the interviewer's voice in the microphone).
+        if (prev?.continues && noRealSpeech(text, reply.current.text)) return void falseAlarmRef.current();
+        // Sound without words in it: keep listening.
+        if (!text) return startListening();
+        return send(text, dur || undefined, undefined, undefined, prev?.continues);
+      });
+      return;
+    }
     const text = `${finalText.current}${interim.current}`.trim();
     if (!text) return;
-    const dur = speechStart.current ? Math.max(0, lastActivity.current - speechStart.current) : undefined;
-    void send(text, dur);
-  }, [send]);
+    void send(text, speechStart.current ? Math.max(0, lastActivity.current - speechStart.current) : undefined);
+  }, [send, startListening, setPhase, SRClass]);
 
   // Auto-submit after a patient silence.
   useEffect(() => {
     const t = setInterval(() => {
-      if (!listening.current || paused.current || busy.current) return;
+      if (!listening.current || paused.current || busy.current || transcribing.current) return;
+      const rec = ears.current;
+      if (rec) {
+        const h = rec.status();
+        const held = carry.current;
+        if (!h.spoke) {
+          // Words kept from before a noise that turned out to be nothing: they are the answer.
+          if (held?.text) return submitNow();
+          if (Date.now() - listenSince.current > NO_SOUND_HINT_MS) setHint(NO_SOUND_HINT);
+          return;
+        }
+        // A part of the answer is lost: say so now, not after two more minutes of talking.
+        if (h.failed) return submitNow();
+        const spokenMs = (held?.spokenMs ?? 0) + (h.firstAt ? Math.max(0, h.lastAt - h.firstAt) : 0);
+        // A cut-in that has produced no words: decide quickly whether it was one, so the interviewer can go on.
+        const wordless = !!held?.continues && !held.text && !h.pending && !h.text.trim();
+        const quiet = wordless ? { end: QUIET_END_MS, open: QUIET_OPEN_MS } : quietLimits(spokenMs);
+        // Loudness can take soft speech for silence. Before a silence ends the answer it is checked (see Ears.probe):
+        // if it holds words, the recorder moves "last heard" forward and the silence starts over.
+        if (h.quietMs < Math.max(PROBE_MIN_MS, quiet.end - PROBE_LEAD_MS)) probed.current = 0;
+        else if (rec.probe(probed.current ? PROBE_AGAIN_S : undefined)) probed.current++;
+        if (h.quietMs < quiet.end) return;
+        if (h.pending && h.quietMs < quiet.end + QUIET_TEXT_WAIT_MS) return;
+        if (!h.pending) {
+          const words = h.text.split(/\s+/).filter(Boolean).length;
+          // After a cut-in, or with words already kept: let submitNow sort out what there is.
+          if (held && words < 2) return submitNow();
+          // A cough or a noise, with no words in it.
+          if (!words) {
+            rec.forget();
+            listenSince.current = Date.now();
+            return setLiveText("");
+          }
+          // One stray word isn't sent on its own; "Done" still sends it.
+          if (words < 2) return;
+          if (h.quietMs < quiet.open && OPEN_END.test(h.text)) return;
+        }
+        // The last look before the answer ends: a sound since the check that is not accounted for (a sentence begun
+        // softly a moment ago) is checked first. Not forever: in a room that never goes quiet, the answer ends anyway.
+        if (h.quietMs < quiet.open + QUIET_TEXT_WAIT_MS && !rec.settled()) return;
+        return submitNow();
+      }
       // One stray word (a cough or background noise misheard) isn't sent on its own; "Done" still sends it.
       const words = `${finalText.current}${interim.current}`.trim().split(/\s+/).filter(Boolean).length;
       if (words >= 2 && lastActivity.current && Date.now() - lastActivity.current > SILENCE_MS) submitNow();
-    }, 250);
+    }, 200);
     return () => clearInterval(t);
   }, [submitNow]);
 
@@ -636,6 +1010,8 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
       } catch {}
       window.speechSynthesis?.cancel();
       stopNatural();
+      ears.current?.close();
+      ears.current = null;
       micStream.current?.getTracks().forEach((t) => t.stop());
     };
   }, []);
@@ -645,12 +1021,13 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
       kind: voice ? "browser" : "text",
       phase,
       interviewerText,
+      unheard,
       liveText,
       queuedText,
       levelRef,
       canListen,
       autoTurns: false,
-      notice: notice ?? sendError ?? (voice && SRClass === undefined ? noSpeechNotice() : hint),
+      notice: notice ?? sendError ?? (voice && cantListen ? noSpeechNotice() : hint),
       async start(options) {
         natural.current = voice && opts.naturalVoice && naturalSupported(opts.language) && naturalState().status === "ready" && options?.natural !== false;
         // Busy until the opening has been spoken: anything typed meanwhile waits for it.
@@ -658,9 +1035,18 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
         setPhase("thinking");
         if (canListen) {
           try {
-            micStream.current = await navigator.mediaDevices.getUserMedia({ audio: true });
+            // Echo cancellation keeps the interviewer's voice out of the microphone, which stays on while they speak.
+            micStream.current = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
           } catch {
-            setNotice("Microphone access is blocked. You can allow it in your browser's settings for this site, or type your answers below.");
+            setNotice("Microphone access is blocked. Allow it in your browser's settings for this site, then reload the page.");
+          }
+          if (opts.cloudEars && micStream.current && !ears.current) {
+            try {
+              ears.current = new Ears(micStream.current, opts.language, onEars);
+            } catch {
+              // No recorder in this browser: its own recognition takes over, where it exists.
+              if (!SRClass) setNotice("We can't record your microphone in this browser. Open Firstround in Chrome, Edge or Safari.");
+            }
           }
         }
         // Warm up the voice list (Chrome loads it lazily).
@@ -682,11 +1068,13 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
           await speakStream(res);
         } catch {
           setInterviewerText("We couldn't reach the interviewer. Please check your connection and reload.");
+          setUnheard(true);
         }
         listenOrSend();
       },
       pause() {
         paused.current = true;
+        ears.current?.hold(true);
         try {
           recRef.current?.stop();
         } catch {}
@@ -694,10 +1082,12 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
       },
       resume() {
         paused.current = false;
+        ears.current?.hold(false);
         lastActivity.current = Date.now();
+        listenSince.current = Date.now();
         if (phaseRef.current === "paused") {
           setPhase("listening");
-          if (canListen && listening.current) {
+          if (canListen && listening.current && !ears.current) {
             try {
               ensureRec()?.start();
             } catch {}
@@ -742,12 +1132,13 @@ export function BrowserEngine({ opts, voice, children }: { opts: EngineOptions; 
       stop() {
         ended.current = true;
         stopListening();
+        ears.current?.cancel();
         stopNatural();
         window.speechSynthesis?.cancel();
         setPhase("ended");
       },
     }),
-    [phase, interviewerText, liveText, queuedText, canListen, notice, sendError, hint, SRClass, voice, opts.resuming, opts.id, opts.naturalVoice, opts.language, speakStream, startListening, stopListening, submitNow, send, ensureRec, setPhase, queue, takeQueued],
+    [phase, interviewerText, unheard, liveText, queuedText, canListen, cantListen, notice, sendError, hint, SRClass, voice, onEars, opts.resuming, opts.id, opts.naturalVoice, opts.language, opts.cloudEars, speakStream, startListening, stopListening, submitNow, send, ensureRec, setPhase, queue, takeQueued],
   );
 
   return <>{children(engine)}</>;

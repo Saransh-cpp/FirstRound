@@ -1,113 +1,104 @@
 import Link from "next/link";
-import { Footer, SiteHeader } from "@/components/nav";
-import { Avatar, Badge, LinkButton } from "@/components/ui";
-import { readDB } from "@/lib/db";
-import { FIELDS } from "@/lib/fields";
-import { FIELD_IDS } from "@/lib/types";
+import { Logo } from "@/components/logo";
+import { StartForm } from "@/components/start-form";
+import { DeleteData } from "@/components/delete-data";
+import { AssessChip, ScoreChip } from "@/components/grade-ui";
+import { Eyebrow } from "@/components/ui";
+import { visitor } from "@/lib/accounts";
+import { AccountLink, SignOut } from "@/components/auth-form";
+import { fieldCompetencies } from "@/lib/fields";
+import { scoreOf } from "@/lib/grade";
+import { fmtDate } from "@/lib/view";
+import type { Interview } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
-export default function Landing() {
-  const onboarded = readDB().profile.onboarded;
-  const start = onboarded ? "/home" : "/onboarding";
+function titleOf(iv: Interview) {
+  if (iv.kind === "assessment") return `Assessment: ${iv.job.title}`;
+  if (!iv.drillCompetency) return iv.job.title;
+  const area = fieldCompetencies(iv.job.field).find((c) => c.id === iv.drillCompetency)?.label ?? iv.drillCompetency.replace(/_/g, " ");
+  return `Practice round: ${area}`;
+}
+
+/**
+ * The whole app starts here: the job, the CV (asked once), and past interviews.
+ * Nobody has to sign in first. A visitor without an account sees the same page with nothing stored yet, and
+ * becomes a guest when they start their first interview (see StartForm). The account comes at the feedback.
+ */
+export default async function Start() {
+  const who = await visitor();
+  const db = who?.db;
+  const guest = !who || !!who.account.guest;
+  const all = Object.values(db?.interviews ?? {}).sort((a, b) => (b.endedAt ?? b.createdAt).localeCompare(a.endedAt ?? a.createdAt));
+  const shown = all.filter((iv) => iv.report || iv.assess?.result || iv.status === "live" || iv.status === "grading").slice(0, 8);
+  const cv = db?.profile.cv;
+  const name = (who && !who.account.guest ? who.account.name : "") || db?.profile.name || "";
+
   return (
-    <>
-      <SiteHeader />
+    <div className="wash flex-1">
+      <header className="mx-auto flex w-full max-w-5xl items-center justify-between px-6 py-6">
+        <Logo />
+        {guest ? <AccountLink /> : <SignOut name={who.account.name} />}
+      </header>
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-6">
-        <section className="grid items-center gap-12 py-16 md:grid-cols-[1.1fr_1fr] md:py-24">
-          <div>
-            <h1 className="font-serif text-[44px] leading-[1.1] text-ink md:text-[54px]">
-              Practice interviews for the job you <span className="italic">applied</span> to.
-            </h1>
-            <p className="mt-6 max-w-xl text-lg text-ink-soft">
-              Paste the job description, look up who will interview you, and practise out loud. Afterwards you get calm,
-              specific feedback based on what you actually said.
-            </p>
-            <div className="mt-8 flex flex-wrap gap-3">
-              <LinkButton href={start}>Start practising</LinkButton>
-              <LinkButton href="#how" variant="ghost">How it works</LinkButton>
-            </div>
-            <p className="mt-4 text-sm text-muted">Every round as long as the real one, on the clock.</p>
-          </div>
-
-          {/* Static preview of an interview invitation */}
-          <div className="rounded-3xl border border-line bg-card p-7 shadow-[0_1px_0_rgba(0,0,0,0.02)]">
-            <div className="text-sm text-muted">Interview invitation</div>
-            <div className="mt-1 font-serif text-2xl">Software Engineer Intern, Backend</div>
-            <div className="text-ink-soft">Northwind Payments · Zurich</div>
-            <div className="mt-6 flex items-center gap-4 rounded-2xl bg-paper p-4">
-              <Avatar name="Lena Moser" size={52} />
-              <div>
-                <div className="font-medium">Lena Moser <Badge className="ml-1">AI interviewer</Badge></div>
-                <div className="text-sm text-ink-soft">Senior Backend Engineer · Payments platform</div>
-                <div className="mt-1 text-sm text-muted">Previously Paystream AG · EPFL</div>
-              </div>
-            </div>
-            <ol className="mt-6 space-y-2 text-[15px] text-ink-soft">
-              {["Introduction", "Your background", "Technical", "Behavioural", "Your questions"].map((s, i) => (
-                <li key={s} className="flex items-center gap-3">
-                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-paper-deep text-xs text-muted">{i + 1}</span>
-                  {s}
-                </li>
-              ))}
-            </ol>
-          </div>
+      <main className="mx-auto w-full max-w-5xl px-6 pb-24">
+        <section className="mx-auto max-w-2xl pt-8 text-center sm:pt-14">
+          <h1 className="text-[40px] font-semibold leading-[1.05] sm:text-[52px]">
+            Practise the interview for the job <span className="text-accent">you applied to</span>
+          </h1>
+          <p className="mx-auto mt-5 max-w-xl text-[17px] text-ink-soft">
+            Paste the job ad. An AI interviewer asks you what a first-round interviewer would, out loud, and you get graded feedback.
+          </p>
         </section>
 
-        <section id="how" className="border-t border-line py-16">
-          <h2 className="font-serif text-3xl">How it works</h2>
-          <div className="mt-8 grid gap-8 md:grid-cols-3">
-            {[
-              ["Paste the job", "We read the description and pick the interviewer model for that field: software, data, consulting, finance and more."],
-              ["Meet your interviewer", "See who you will talk to, how they interview, and what they tend to ask about, like you would before a real interview."],
-              ["Review your feedback", "Strengths first, then up to three things to work on, each linked to what you said. Practise any of them again in a few minutes."],
-            ].map(([t, d], i) => (
-              <div key={t}>
-                <div className="text-sm text-muted">Step {i + 1}</div>
-                <div className="mt-1 text-lg font-medium">{t}</div>
-                <p className="mt-2 text-ink-soft">{d}</p>
-              </div>
-            ))}
-          </div>
+        <section className="mx-auto mt-10 max-w-2xl animate-fade-in">
+          <StartForm cv={cv ? { headline: cv.headline, name: name || cv.name } : null} onboarded={!!db?.profile.onboarded} name={name} signedIn={!!who} />
         </section>
 
-        <section className="border-t border-line py-16">
-          <div className="grid gap-12 md:grid-cols-2">
-            <div>
-              <h2 className="font-serif text-3xl">An interviewer for each field</h2>
-              <p className="mt-3 text-ink-soft">
-                Each field has its own Firstround model, question bank and rubric. Questions come from recent, dated interview reports.
-              </p>
-              <Link href="/models" className="mt-4 inline-block text-accent hover:underline">About our models</Link>
-            </div>
-            <ul className="grid grid-cols-2 gap-3">
-              {FIELD_IDS.map((f) => (
-                <li key={f} className="rounded-xl border border-line bg-card px-4 py-3 text-[15px]">
-                  {FIELDS[f].label}
-                </li>
-              ))}
+        {shown.length > 0 && (
+          <section className="mx-auto mt-16 max-w-2xl">
+            <Eyebrow>Past interviews</Eyebrow>
+            <ul className="mt-3 overflow-hidden rounded-3xl border border-line bg-card shadow-card">
+              {shown.map((iv) => {
+                // A guest's feedback, the score included, waits behind the account.
+                const score = iv.report && !guest ? scoreOf(iv.report) : null;
+                const result = guest ? undefined : iv.assess?.result;
+                const done = !!iv.report || !!iv.assess?.result;
+                return (
+                  <li key={iv.id} className="border-t border-line first:border-t-0">
+                    <Link
+                      href={done || iv.status === "grading" ? `/interviews/${iv.id}/report` : `/interviews/${iv.id}/room`}
+                      className="flex items-center justify-between gap-4 px-5 py-4 transition-colors hover:bg-paper"
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate font-medium">{titleOf(iv)}</span>
+                        <span className="block truncate text-sm text-muted">
+                          {iv.job.company} · {fmtDate(iv.endedAt ?? iv.createdAt)}
+                        </span>
+                      </span>
+                      {result ? (
+                        <AssessChip score={result.overall} />
+                      ) : score ? (
+                        <ScoreChip total={score.total} max={score.max} readiness={score.readiness} />
+                      ) : (
+                        <span className="rounded-full bg-accent-soft px-2.5 py-1 text-[12.5px] font-medium text-accent-strong">
+                          {done ? (iv.assess?.result ? "Unlock your result" : "Unlock your feedback") : iv.status === "grading" ? "Feedback on its way" : "Continue"}
+                        </span>
+                      )}
+                    </Link>
+                  </li>
+                );
+              })}
             </ul>
-          </div>
-        </section>
+          </section>
+        )}
 
-        <section className="border-t border-line py-16">
-          <h2 className="font-serif text-3xl">Timing and feedback</h2>
-          <div className="mt-8 grid gap-8 md:grid-cols-3">
-            {[
-              ["As long as the real round", "Each interview lasts as long as the real round at that company, with a visible clock. Prefer to pause? Choose untimed."],
-              ["Clear before the clock starts", "Untimed interviews can be paused. Timed ones can't, so you get a clear warning and confirm before the clock starts. Nothing is used until then."],
-              ["Kind feedback", "Specific and honest, never a single score."],
-            ].map(([t, d]) => (
-              <div key={t}>
-                <div className="font-medium">{t}</div>
-                <p className="mt-1 text-ink-soft">{d}</p>
-              </div>
-            ))}
-          </div>
-        </section>
+        {who && (
+          <footer className="mx-auto mt-16 max-w-2xl text-center text-sm text-muted">
+            <DeleteData guest={guest} />
+          </footer>
+        )}
       </main>
-      <Footer />
-    </>
+    </div>
   );
 }

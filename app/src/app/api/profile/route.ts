@@ -1,15 +1,16 @@
+import { withUser } from "@/lib/accounts";
 import { readDB, trialEndFrom, updateDB } from "@/lib/db";
 import type { Profile } from "@/lib/types";
 
-export async function GET() {
+export const GET = withUser(async () => {
   return Response.json(readDB().profile);
-}
+});
 
 const EDITABLE: (keyof Profile)[] = [
   "name", "fields", "level", "targetRoles", "companies", "language", "realInterviewDate", "improveOptIn", "onboarded", "cv",
 ];
 
-export async function PATCH(req: Request) {
+export const PATCH = withUser(async (req: Request) => {
   const body = (await req.json()) as Partial<Profile>;
   const profile = updateDB((db) => {
     for (const k of EDITABLE) if (k in body) (db.profile as unknown as Record<string, unknown>)[k] = body[k];
@@ -28,4 +29,4 @@ export async function PATCH(req: Request) {
     return db.profile;
   });
   return Response.json(profile);
-}
+});

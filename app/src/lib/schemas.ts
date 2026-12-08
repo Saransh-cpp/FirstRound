@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { FIELD_IDS, LEVELS } from "./types";
+import { FIELD_IDS, JOB_FAMILIES, LEVELS, PLAN_SLOTS } from "./types";
 
 // Structured-output schemas. Kept simple (no numeric bounds) so they work
 // with structured outputs; values are clamped in code.
@@ -65,6 +65,16 @@ export const PlanSchema = z.object({
   companyContext: z.string(),
 });
 
+export const CorrectionsSchema = z.object({
+  corrections: z.array(
+    z.object({
+      turn: z.number().describe("Index of the candidate's turn, as given in the transcript"),
+      from: z.string().describe("The misheard word or words, copied exactly from that turn"),
+      to: z.string().describe("What the candidate most likely said instead"),
+    }),
+  ),
+});
+
 export const AssessmentSchema = z.object({
   updates: z.array(
     z.object({
@@ -118,4 +128,59 @@ export const CommitteeSchema = z.object({
   summary: z.string(),
   reasons: z.array(z.string()),
   whatWouldChange: z.array(z.string()),
+});
+
+// ---------- The assessment ----------
+
+export const AssessPlanSchema = z.object({
+  family: z.enum(JOB_FAMILIES).describe("The job family of this ad"),
+  opening: z
+    .string()
+    .describe("First spoken lines: greeting with your name and role, then one sentence on the format (three parts, about 15 minutes). Asks no question and does not announce being an AI."),
+  items: z.array(
+    z.object({
+      slot: z.enum(PLAN_SLOTS),
+      theme: z.string().describe("For behav_1: the theme id. Empty for the other slots."),
+      question: z.string().describe("The question as the interviewer says it: one to three short spoken sentences"),
+      elements: z.array(
+        z.object({
+          text: z.string().describe("What a good answer must contain, specific to this job and this CV, as one short clause"),
+        }),
+      ),
+    }),
+  ),
+});
+
+export const AssessJudgeSchema = z.object({
+  kind: z.enum(["answer", "aside", "unfinished"]).describe("aside: no answer at all, only a request to repeat, to clarify, or for a moment. unfinished: the latest turn breaks off in the middle of a sentence or thought"),
+  covered: z.array(z.string()).describe("Ids of the expected elements the candidate has clearly said, in all their answers to this question so far"),
+  probe: z.enum(["example", "reason", "outcome", "own_part", "reflection", "further", "more"]),
+  aside: z.string().describe("Only for an aside: what the interviewer says back. Empty otherwise."),
+});
+
+const formRule = z.object({
+  score: z.number().describe("0 not met, 1 partly, 2 mostly, 3 clearly met"),
+  quote: z.string().describe("Short exact quote from the first answer that shows it, or empty"),
+  why: z.string().describe("One sentence to the candidate, in the second person: what earned or cost the points"),
+});
+
+export const AssessGradeSchema = z.object({
+  summary: z.string().describe("One calm, specific sentence to the candidate about this part of the interview"),
+  items: z.array(
+    z.object({
+      item: z.string().describe("The item id, as given"),
+      elements: z.array(
+        z.object({
+          id: z.string(),
+          given: z.enum(["first", "after_follow_up", "never"]).describe("The first answer in which the candidate clearly said it"),
+          quote: z.string().describe("Short exact quote from that answer, or empty for never"),
+        }),
+      ),
+      answers: formRule,
+      structure: formRule,
+      specific: formRule,
+      linked: formRule,
+      consistent: formRule,
+    }),
+  ),
 });

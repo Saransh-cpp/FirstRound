@@ -1,0 +1,23 @@
+# Fly.io: one small machine with a 1 GB disk for the data folder.
+# The machine stops when nobody uses the site and starts again on the next visit.
+app = "firstround-g17"
+primary_region = "cdg"
+
+[env]
+  FR_DATA_DIR = "/data"
+
+[http_service]
+  internal_port = 3000
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+[[vm]]
+  cpu_kind = "shared"
+  cpus = 1
+  memory = "1gb"
+
+[mounts]
+  source = "firstround_data"
+  destination = "/data"

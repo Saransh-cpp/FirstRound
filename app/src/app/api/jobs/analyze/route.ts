@@ -1,3 +1,4 @@
+import { withUser } from "@/lib/accounts";
 import { analyzeJob } from "@/lib/ai";
 import { readDB } from "@/lib/db";
 import { createPersona } from "@/lib/personas";
@@ -17,7 +18,7 @@ interface Body {
 }
 
 /** Reads a job (an ad, a company and role, or a known guide) and returns it with suitable interviewers. */
-export async function POST(req: Request) {
+export const POST = withUser(async (req: Request) => {
   const b = (await req.json()) as Body;
   const text = b.text?.trim() ?? "";
   const companyName = b.company?.trim().slice(0, 80) ?? "";
@@ -61,4 +62,4 @@ export async function POST(req: Request) {
 
   const personas = interviewersFor(Object.values(readDB().personas), job.companySlug).filter((p) => p.id !== interviewer?.id);
   return Response.json({ job, personas: interviewer ? [interviewer, ...personas] : personas, interviewer, note });
-}
+});

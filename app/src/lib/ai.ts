@@ -3,6 +3,7 @@ import { isOffline, structured } from "./claude";
 import {
   AssessmentSchema,
   CommitteeSchema,
+  CorrectionsSchema,
   CvSchema,
   ExperienceSchema,
   JobSchema,
@@ -14,7 +15,9 @@ import type { Interview, Job, ParsedCV, Persona, Profile, Report } from "./types
 import { COMPANIES, companyFor, findCompany, processFor, processLine } from "./companies";
 import { fieldCompetencies, FIELDS, stageTemplate } from "./fields";
 import { retrieve } from "./retrieval";
-import { graderSystem, plannerInput, plannerSystem, reportSystem } from "./prompts";
+import { correctionSystem, graderSystem, plannerInput, plannerSystem, reportSystem } from "./prompts";
+import { correctQuote } from "./corrections";
+import { standardize } from "./grade";
 import {
   mockAnalyzeJob,
   mockAssess,
@@ -129,7 +132,8 @@ export async function generatePlan(iv: Interview, persona: Persona, profile: Pro
   const validStage = new Set(stages.map((s) => s.id));
   return {
     stages,
-    competencies: data.competencies.length ? data.competencies : competencies,
+    // Always the standard areas for this kind of interview, so grades compare from one interview to the next.
+    competencies,
     questions: data.questions.filter((q) => validStage.has(q.stage)),
     cvHooks: data.cvHooks,
     companyContext: data.companyContext,
@@ -157,6 +161,47 @@ export async function assessAnswer(iv: Interview, question: string, answer: stri
   return { data, usage };
 }
 
+// ---------- Speech-recognition errors, before the report ----------
+
+/**
+ * The words speech recognition most likely got wrong in the candidate's answers, judged from the whole
+ * conversation, the CV and the job ad. Runs once, after the interview. Nothing here feeds the interviewer.
+ */
+export async function correctTranscript(iv: Interview, profile: Profile) {
+  const cv = profile.cv;
+  if (isOffline() || !iv.turns.some((t) => t.speaker === "candidate")) return { proposed: [], usage: null };
+  const transcript = iv.turns.map((t, i) => `[${i}] ${t.speaker === "candidate" ? "Candidate" : "Interviewer"}: ${t.text}`).join("\n");
+  const about = cv
+    ? [
+        cv.headline,
+        ...cv.education,
+        ...cv.experience.map((e) => `${e.role}, ${e.org}: ${e.detail}`),
+        ...cv.projects.map((p) => `${p.name}: ${p.detail}`),
+        cv.skills.join(", "),
+      ]
+        .filter(Boolean)
+        .join("\n")
+        .slice(0, 4000)
+    : "not given";
+  const { data, usage } = await structured(
+    iv.models.grader,
+    CorrectionsSchema,
+    correctionSystem(),
+    `<role>${iv.job.title} at ${iv.job.company} · ${FIELDS[iv.job.field].label}</role>
+<language>${profile.language}</language>
+<cv>
+${about}
+</cv>
+<job_ad>
+${iv.jobAdText.slice(0, 3000)}
+</job_ad>
+<transcript>
+${transcript}
+</transcript>`,
+  );
+  return { proposed: data.corrections, usage };
+}
+
 // ---------- Report ----------
 
 const FILLERS = /\b(um+|uh+|erm|like|you know|basically|actually|sort of|kind of)\b/gi;
@@ -180,10 +225,11 @@ export function deliveryMetrics(iv: Interview): Report["delivery"] {
 
 export async function writeReport(iv: Interview): Promise<{ report: Report; usage: Awaited<ReturnType<typeof structured>>["usage"] | null }> {
   const delivery = deliveryMetrics(iv);
-  if (isOffline()) return { report: { ...mockReport(iv), delivery }, usage: null };
-  const transcript = iv.turns.map((t, i) => `[${i}] ${t.speaker === "candidate" ? "Candidate" : "Interviewer"}: ${t.text}`).join("\n");
+  if (isOffline()) return { report: { ...standardize(mockReport(iv), iv.plan!.competencies), delivery }, usage: null };
+  // Graded on the answers with the speech-recognition errors fixed; the grader's quotes get the same fixes.
+  const transcript = iv.turns.map((t, i) => `[${i}] ${t.speaker === "candidate" ? "Candidate" : "Interviewer"}: ${t.corrected ?? t.text}`).join("\n");
   const evidence = iv.assessments
-    .flatMap((a) => a.updates.map((u) => `${u.competency}=${u.level} "${u.quote}" (${u.note})`))
+    .flatMap((a) => a.updates.map((u) => `${u.competency}=${u.level} "${correctQuote(u.quote, a.turnId, iv.corrections)}" (${u.note})`))
     .join("\n");
   const { data, usage } = await structured(
     iv.models.coach,
@@ -198,8 +244,9 @@ ${evidence || "none"}
 ${transcript}
 </transcript>`,
   );
-  data.competencies = data.competencies.map((c) => ({ ...c, level: Math.max(0, Math.min(3, Math.round(c.level))) }));
-  return { report: { ...data, focusNext: data.focusNext.slice(0, 3), delivery }, usage };
+  // The same areas and scale every time; the readiness label follows the total.
+  const standard = standardize(data, iv.plan!.competencies);
+  return { report: { ...standard, focusNext: standard.focusNext.slice(0, 3), delivery }, usage };
 }
 
 // ---------- Community reports ----------
